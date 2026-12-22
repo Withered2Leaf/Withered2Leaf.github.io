@@ -1,0 +1,3923 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据分析智能体</title>
+<meta name="description" content="对话式数据分析助手：数据概览、去重、缺失值、异常值、词频与情感分析，全部在浏览器本地完成。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A4%96%3C/text%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   基础与主题变量
+   ============================================================ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0b1220;
+  --panel: #121d33;
+  --panel-2: #182741;
+  --panel-3: #1e3050;
+  --line: #22344f;
+  --text: #e6edf7;
+  --muted: #8fa1bd;
+  --accent: #4f8cff;
+  --accent-soft: rgba(79, 140, 255, .14);
+  --green: #2ee6a8;
+  --warn: #ffb454;
+  --danger: #ff6b6b;
+  --radius: 10px;
+}
+html, body { height: 100%; }
+body {
+  background:
+    radial-gradient(1200px 600px at 12% -10%, rgba(79,140,255,.10), transparent 60%),
+    radial-gradient(900px 500px at 100% 110%, rgba(46,230,168,.07), transparent 60%),
+    var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow: hidden;
+}
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: #2a3d5c; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #35507a; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ============================================================
+   总体三栏布局：数据集列表 | 对话区 | 数据预览
+   ============================================================ */
+.app {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr) 384px;
+  height: 100vh;
+}
+
+/* ---------- 左栏：数据集列表 ---------- */
+.sidebar {
+  background: linear-gradient(180deg, #101b2f, #0d1728);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.brand {
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.brand h1 {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: .3px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(46,230,168,.16);
+}
+.brand p {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.side-label {
+  padding: 14px 18px 8px;
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.side-label-hint { text-transform: none; letter-spacing: 0; font-size: 10.5px; color: #5c7899; margin-left: 4px; }
+
+/* 轻提示 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  background: rgba(18,30,50,.97);
+  border: 1px solid rgba(79,140,255,.5);
+  color: #dbe8f8;
+  font-size: 12px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  z-index: 200;
+  pointer-events: none;
+  transition: opacity .4s;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45);
+}
+
+/* 多选工具条 */
+.multibar {
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(79,140,255,.45);
+  background: rgba(79,140,255,.1);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.multibar-count { font-size: 11.5px; color: #bcd4f5; }
+.multibar-count b { color: #eaf2ff; font-size: 13px; }
+.multibar-btns { display: flex; gap: 5px; }
+.mini {
+  font-family: inherit;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: #b9cde8;
+  cursor: pointer;
+  transition: .14s;
+}
+.mini:hover { border-color: var(--accent); color: #e2edff; }
+.mini.on {
+  background: rgba(79,140,255,.28);
+  border-color: rgba(79,140,255,.6);
+  color: #eaf2ff;
+}
+.dataset-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.ds-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 11px 12px;
+  cursor: pointer;
+  transition: .16s;
+  position: relative;
+}
+.ds-card:hover { border-color: #35507a; background: var(--panel-2); transform: translateX(2px); }
+.ds-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.ds-card.active::before {
+  content: "";
+  position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px;
+  background: var(--accent); border-radius: 0 3px 3px 0;
+}
+.ds-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding-right: 20px; }
+.ds-name .ico { font-size: 12px; opacity: .85; }
+.ds-meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+/* 卡片上的勾选框与健康分 */
+.ds-check { position: absolute; top: 10px; right: 10px; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.ds-check input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+.ds-card.picked { border-color: rgba(79,140,255,.75); background: rgba(79,140,255,.1); }
+.ds-card.picked::after {
+  content: "已选";
+  position: absolute; top: -1px; left: -1px;
+  font-size: 9px; letter-spacing: .5px; color: #dfe9ff;
+  background: rgba(79,140,255,.85);
+  padding: 1px 6px; border-radius: 6px 0 6px 0;
+}
+.health { flex: 0 0 auto; font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid; font-variant-numeric: tabular-nums; }
+.health.good { color: #55d6a0; border-color: rgba(85,214,160,.42); background: rgba(85,214,160,.1); }
+.health.mid { color: #ffb454; border-color: rgba(255,180,84,.42); background: rgba(255,180,84,.1); }
+.health.bad { color: #ff6b81; border-color: rgba(255,107,129,.42); background: rgba(255,107,129,.1); }
+.ds-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255,180,84,.12);
+  color: var(--warn);
+  border: 1px solid rgba(255,180,84,.2);
+}
+.side-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.upload-btn {
+  display: block;
+  margin: 0 12px 10px;
+  padding: 9px;
+  text-align: center;
+  font-size: 12px;
+  border: 1px dashed #35507a;
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+  transition: .15s;
+}
+.upload-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 侧栏的情感分析入口 */
+.senti-entry {
+  width: calc(100% - 24px);
+  font-size: 12px;
+  color: #9dc2ff;
+  border-style: solid;
+  border-color: rgba(79,140,255,.35);
+  background: rgba(79,140,255,.08);
+}
+.senti-entry:hover { border-color: var(--accent); color: #cfe0ff; background: rgba(79,140,255,.16); }
+
+/* ---------- 中栏：对话 ---------- */
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.topbar {
+  height: 62px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(13, 23, 40, .72);
+  backdrop-filter: blur(8px);
+  flex-shrink: 0;
+}
+.topbar-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.topbar-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.topbar-actions { display: flex; gap: 8px; }
+button { font-family: inherit; cursor: pointer; border: none; }
+.ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  transition: .15s;
+}
+.ghost:hover { border-color: #3d5a85; color: var(--text); }
+
+.chat {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 22px 8px;
+  min-height: 0;
+  scroll-behavior: smooth;
+}
+.msg { margin-bottom: 20px; display: flex; gap: 10px; animation: rise .28s ease; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.msg.user { justify-content: flex-end; }
+.avatar {
+  width: 28px; height: 28px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; flex-shrink: 0;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.msg.bot .avatar { background: linear-gradient(135deg, rgba(79,140,255,.3), rgba(46,230,168,.18)); border-color: #2c4870; }
+.bubble {
+  max-width: min(100%, 760px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+.msg.user .bubble {
+  background: linear-gradient(135deg, #2a5bb8, #1f4691);
+  border-color: #3a6fd0;
+  max-width: 70%;
+  padding: 10px 14px;
+}
+.msg.user .bubble { color: #f2f7ff; }
+
+/* 机器人回答内部结构 */
+.ans-title {
+  font-size: 13.5px; font-weight: 650;
+  display: flex; align-items: center; gap: 7px;
+  margin-bottom: 4px;
+}
+.ans-title .bar { width: 3px; height: 13px; background: var(--accent); border-radius: 2px; }
+.ans-sub { font-size: 11px; color: var(--muted); margin-bottom: 12px; }
+.ans-sub code {
+  background: rgba(79,140,255,.12);
+  color: #9dc2ff;
+  padding: 1px 5px; border-radius: 4px;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.prose { font-size: 13px; color: #cfdcee; }
+.prose code {
+  background: rgba(79,140,255,.12);
+  color: #9dc2ff;
+  padding: 1px 5px; border-radius: 4px;
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.prose p { margin-bottom: 8px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose b { color: #fff; font-weight: 600; }
+.prose .hl { color: var(--warn); font-weight: 600; }
+.prose .ok { color: var(--green); font-weight: 600; }
+.prose .bad { color: var(--danger); font-weight: 600; }
+
+.kpis { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.kpi {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-width: 92px;
+}
+.kpi .k { font-size: 10.5px; color: var(--muted); letter-spacing: .3px; }
+.kpi .v { font-size: 17px; font-weight: 650; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.kpi .v.acc { color: var(--accent); }
+.kpi .v.warn { color: var(--warn); }
+.kpi .v.bad { color: var(--danger); }
+.kpi .v.good { color: var(--green); }
+
+.tablewrap {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 10px 0;
+  background: #0f1a2c;
+}
+table { border-collapse: collapse; font-size: 12px; width: 100%; }
+th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--panel-3);
+  color: #a9c2e2;
+  font-weight: 550;
+  text-align: left;
+  padding: 7px 10px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px;
+}
+td {
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(34,52,79,.5);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #c4d3e8;
+}
+tr:hover td { background: rgba(79,140,255,.05); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; color: #dbe8f8; }
+td.miss { color: #7d5a2a; font-style: italic; }
+td.bad { color: #ff8f8f; }
+td.good { color: #66e5b6; }
+
+.chartbox { margin: 12px 0; background: #0f1a2c; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+
+/* 多张图并排对照，窄屏自动落成单列 */
+.chart-deck { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; align-items: start; }
+.chart-deck.single { grid-template-columns: 1fr; }
+.chart-deck > .chartbox { margin: 0; min-width: 0; align-self: start; }
+@media (max-width: 460px) { .chart-deck { grid-template-columns: 1fr; } }
+.chart-title { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+.barsvg { width: 100%; height: auto; display: block; }
+.bar-label { fill: #a6bcd8; font-size: 11px; }
+.bar-value { fill: #dbe8f8; font-size: 11px; font-variant-numeric: tabular-nums; }
+.bar-rect { fill: url(#barGrad); }
+.chartbox svg { overflow: visible; }
+
+/* 饼图 */
+.pie-wrap { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.piesvg { width: 168px; height: 168px; flex-shrink: 0; }
+.pie-center-k { fill: #9fb8d6; font-size: 10px; }
+.pie-center-v { fill: #e6edf7; font-size: 14px; font-weight: 650; }
+.pie-legend { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 5px; }
+.pie-li { display: flex; align-items: center; gap: 7px; font-size: 11.5px; }
+.pie-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+.pie-name { color: #b9cdea; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pie-val { color: #dbe8f8; font-variant-numeric: tabular-nums; }
+.pie-pct { color: var(--muted); width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 折线 / 散点 */
+.grid-line { stroke: #1b2b44; stroke-width: 1; }
+.axis-label { fill: #7690b0; font-size: 10px; }
+.axis-title { fill: #7690b0; font-size: 10.5px; }
+.line-dot { fill: #2ee6a8; stroke: #0f1a2c; stroke-width: 1.2; }
+.scatter-dot { fill: #4f8cff; fill-opacity: .55; }
+
+details.codefold {
+  margin: 10px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0f1a2c;
+  overflow: hidden;
+}
+details.codefold summary {
+  padding: 8px 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex; align-items: center; gap: 6px;
+}
+details.codefold summary::-webkit-details-marker { display: none; }
+details.codefold summary::before {
+  content: "▸";
+  font-size: 9px;
+  transition: .15s;
+  color: var(--accent);
+}
+details.codefold[open] summary::before { transform: rotate(90deg); }
+details.codefold summary:hover { color: #b9cdea; }
+pre {
+  padding: 10px 14px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Cascadia Mono", monospace;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: #a8c7e8;
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  background: #0a1424;
+}
+pre .cm { color: #5c7899; }
+pre .kw { color: #c792ea; }
+pre .st { color: #b5e8a0; }
+pre .fn { color: #82aaff; }
+
+.note {
+  font-size: 11.5px;
+  color: var(--muted);
+  border-left: 2px solid #2c4870;
+  padding-left: 10px;
+  margin-top: 10px;
+}
+
+/* ---------- 输入区 ---------- */
+.composer {
+  border-top: 1px solid var(--line);
+  padding: 12px 22px 16px;
+  background: rgba(13, 23, 40, .82);
+  backdrop-filter: blur(8px);
+  flex-shrink: 0;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chip {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: #a9c2e2;
+  font-size: 11.5px;
+  padding: 5px 11px;
+  border-radius: 20px;
+  transition: .14s;
+}
+.chip:hover { border-color: var(--accent); color: #cfe0ff; background: var(--accent-soft); }
+.input-row { display: flex; gap: 10px; align-items: flex-end; }
+textarea#input {
+  flex: 1;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 11px 14px;
+  font-family: inherit;
+  font-size: 13.5px;
+  resize: none;
+  max-height: 120px;
+  outline: none;
+  transition: .15s;
+  line-height: 1.5;
+}
+textarea#input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79,140,255,.12); }
+textarea#input::placeholder { color: #5c7899; }
+.send {
+  background: linear-gradient(135deg, #4f8cff, #3568d4);
+  color: #fff;
+  padding: 11px 22px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 550;
+  transition: .15s;
+  white-space: nowrap;
+}
+.send:hover { filter: brightness(1.1); }
+.send:active { transform: scale(.98); }
+
+/* ---------- 右栏：数据预览 ---------- */
+.preview {
+  background: linear-gradient(180deg, #101b2f, #0d1728);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.preview-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+}
+
+/* 右侧栏的页签 */
+.pv-tabs { display: flex; gap: 4px; background: #0c1728; padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+.pv-tab {
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  transition: .14s;
+  white-space: nowrap;
+}
+.pv-tab:hover { color: #b9cdea; }
+.pv-tab.on { background: var(--accent); color: #fff; font-weight: 550; }
+
+/* 情感分析面板 */
+.senti-panel { flex: 1; overflow-y: auto; padding: 14px 14px 24px; min-height: 0; }
+#sentiInput {
+  width: 100%;
+  min-height: 96px;
+  background: #0c1728;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.65;
+  resize: vertical;
+  outline: none;
+  transition: .15s;
+}
+#sentiInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79,140,255,.12); }
+#sentiInput::placeholder { color: #54708f; }
+.senti-run { width: 100%; margin-top: 9px; padding: 9px; }
+.senti-samples { display: flex; flex-direction: column; gap: 6px; }
+.senti-chip {
+  text-align: left;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: #a9c2e2;
+  font-size: 11.5px;
+  line-height: 1.55;
+  padding: 7px 10px;
+  border-radius: 7px;
+  transition: .14s;
+}
+.senti-chip:hover { border-color: var(--accent); background: var(--accent-soft); color: #d5e5ff; }
+.senti-chip i { display: block; font-style: normal; font-size: 10px; color: #5c7899; margin-bottom: 2px; }
+
+/* 素材库卡片 */
+.corpus-list { display: flex; flex-direction: column; gap: 8px; }
+.corpus-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  padding: 9px 10px;
+  transition: .14s;
+}
+.corpus-card:hover { border-color: #2f5580; }
+.corpus-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.corpus-name { font-size: 11.5px; font-weight: 600; color: #cfe0f5; }
+.corpus-fill {
+  flex: 0 0 auto;
+  background: var(--accent-soft);
+  border: 1px solid rgba(79, 140, 255, .45);
+  color: #a8caff;
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  transition: .14s;
+}
+.corpus-fill:hover { background: rgba(79, 140, 255, .28); color: #e2edff; }
+.corpus-desc { font-size: 10.5px; color: #7d93ad; margin-top: 5px; line-height: 1.55; }
+.corpus-peek {
+  font-size: 10.5px;
+  color: #5f7893;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  line-height: 1.55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 单条分析结果 */
+.senti-card {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1728;
+  padding: 12px;
+}
+.senti-big { display: flex; align-items: baseline; gap: 10px; }
+.senti-score-num { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.senti-score-num.pos { color: var(--green); }
+.senti-score-num.neg { color: var(--danger); }
+.senti-score-num.neu { color: var(--warn); }
+.senti-badge { font-size: 11px; padding: 2px 8px; border-radius: 11px; }
+.senti-badge.pos { background: rgba(46,230,168,.14); color: var(--green); }
+.senti-badge.neg { background: rgba(255,107,107,.14); color: var(--danger); }
+.senti-badge.neu { background: rgba(255,180,84,.14); color: var(--warn); }
+.senti-bar { height: 5px; border-radius: 3px; background: #1b2b44; margin: 9px 0 4px; overflow: hidden; }
+.senti-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #ff6b6b, #ffb454 50%, #2ee6a8); }
+.senti-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.senti-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; border: 1px solid; }
+.senti-tag.p { color: var(--green); border-color: rgba(46,230,168,.35); background: rgba(46,230,168,.10); }
+.senti-tag.n { color: var(--danger); border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.10); }
+.senti-tag.m { color: var(--muted); border-color: var(--line); background: var(--panel-2); }
+.senti-explain { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+.primary {
+  background: var(--accent);
+  color: #fff;
+  padding: 7px 13px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  transition: .15s;
+  white-space: nowrap;
+}
+.primary:disabled { background: #24374f; color: #5c7899; cursor: not-allowed; }
+.primary:not(:disabled):hover { background: #6ba0ff; }
+.preview-body { flex: 1; overflow-y: auto; padding: 12px 14px 20px; min-height: 0; }
+
+/* 窄屏专用：抽屉里的数据集切换入口 */
+.pv-dataset-nav { display: none; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.pv-nav-chip {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: #a9c2e2;
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  transition: .14s;
+  text-align: left;
+}
+.pv-nav-chip:hover { border-color: var(--accent); color: #cfe0ff; }
+.pv-nav-chip.on { border-color: var(--accent); background: var(--accent-soft); color: #cfe0ff; }
+@media (max-width: 1080px) { .pv-dataset-nav { display: flex; } }
+.pv-section-title {
+  font-size: 10.5px;
+  letter-spacing: 1px;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin: 14px 0 7px;
+}
+.pv-section-title:first-child { margin-top: 0; }
+.pv-desc { font-size: 12px; color: #b3c6de; line-height: 1.6; }
+
+/* 抽屉里的多选勾选条 */
+.pv-pick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-2);
+  font-size: 11.5px;
+  color: #b9cde8;
+  cursor: pointer;
+}
+.pv-pick:hover { border-color: #35507a; }
+.pv-pick input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+.pv-pick-count { margin-left: auto; color: #7d93ad; font-size: 10.5px; }
+.pv-fields { display: flex; flex-wrap: wrap; gap: 5px; }
+.pv-field {
+  font-size: 10.5px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 7px;
+  color: #9fb8d6;
+}
+.pv-field i { color: #5c7899; font-style: normal; }
+.pv-empty { color: #5c7899; font-size: 12px; text-align: center; padding: 40px 10px; line-height: 1.8; }
+.pv-file { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.pv-file-name { font-size: 13px; font-weight: 650; }
+.pv-file-meta { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+.preview .tablewrap { max-height: none; }
+
+/* 折叠抽屉按钮（窄屏） */
+.drawer-btn { display: none; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1240px) {
+  .app { grid-template-columns: 234px minmax(0, 1fr) 320px; }
+}
+@media (max-width: 1080px) {
+  .app { grid-template-columns: 220px minmax(0, 1fr); }
+  .preview {
+    position: fixed; right: 0; top: 0; bottom: 0; width: 340px; z-index: 30;
+    transform: translateX(100%); transition: transform .22s ease;
+    box-shadow: -20px 0 40px rgba(0,0,0,.5);
+  }
+  .preview.open { transform: none; }
+  .drawer-btn { display: inline-block; }
+}
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .chat { padding: 16px 14px 8px; }
+  .composer { padding: 10px 14px 14px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ==================== 左栏：示例数据集 ==================== -->
+  <aside class="sidebar">
+    <div class="brand">
+      <h1><span class="dot"></span>数据分析智能体</h1>
+      <p>说人话，它帮你统计、去重、清异常、分词、看情感。全部离线运行。</p>
+    </div>
+    <div class="side-label">示例数据集<span class="side-label-hint">可多选</span></div>
+    <div class="multibar" id="multiBar" hidden>
+      <div class="multibar-count">已选 <b id="multiCount">0</b> 份</div>
+      <div class="multibar-btns">
+        <button class="mini" id="multiCompare">质量对比</button>
+        <button class="mini" id="multiMerge">合并</button>
+        <button class="mini" id="multiClear">清空</button>
+      </div>
+    </div>
+    <div class="dataset-list" id="datasetList"></div>
+    <label class="upload-btn">
+      <input type="file" id="fileInput" accept=".csv,.txt" hidden>
+      ＋ 上传自己的 CSV
+    </label>
+    <button class="upload-btn senti-entry" id="sentiEntry">💬 情感分析（输入框）</button>
+    <div class="side-foot">数据由固定随机种子生成，每次刷新结果一致</div>
+  </aside>
+
+  <!-- ==================== 中栏：对话 ==================== -->
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="topbar-title" id="currentName">未载入数据</div>
+        <div class="topbar-sub" id="currentMeta">从左侧选一个数据集，或直接上传 CSV</div>
+      </div>
+      <div class="topbar-actions">
+        <button class="ghost drawer-btn" id="drawerBtn">数据预览</button>
+        <button class="ghost" id="clearBtn">清空对话</button>
+      </div>
+    </header>
+
+    <div class="chat" id="chat"></div>
+
+    <div class="composer">
+      <div class="chips" id="chips"></div>
+      <div class="input-row">
+        <textarea id="input" rows="1" placeholder="用大白话说就行：这表多少行 / 把重复的清掉 / 哪里有空值 / 画个饼图看城市占比 / 金额的趋势 / 统计高频词 / 你自己能干什么"></textarea>
+        <button class="send" id="sendBtn">发送</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 右栏：数据预览 / 情感分析 ==================== -->
+  <aside class="preview" id="previewPanel">
+    <div class="preview-head">
+      <div class="pv-tabs">
+        <button class="pv-tab on" data-tab="data">数据预览</button>
+        <button class="pv-tab" data-tab="senti">情感分析</button>
+      </div>
+      <button class="primary" id="importBtn" disabled>载入</button>
+    </div>
+
+    <div class="preview-body" id="previewBody">
+      <div class="pv-empty">点左侧任意数据集<br>这里会显示字段、样例和已埋的脏点</div>
+    </div>
+
+    <div class="senti-panel" id="sentiPanel" hidden>
+      <div class="pv-section-title">要分析的文本</div>
+      <textarea id="sentiInput" placeholder="把想分析的话粘进来：商品评价、客服对话、朋友圈文案都行。&#10;换行会按每条单独分析。"></textarea>
+      <button class="primary senti-run" id="sentiBtn">分析这段文本</button>
+
+      <div class="pv-section-title">点一条例子，自动填进上面的框</div>
+      <div class="senti-samples" id="sentiSamples"></div>
+
+      <div class="pv-section-title">素材库 · 整份文本</div>
+      <div class="corpus-list" id="sentiCorpus"></div>
+
+      <div id="sentiResult"></div>
+    </div>
+  </aside>
+
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   0. 通用工具
+   ============================================================ */
+
+/* 固定种子伪随机数，保证每次刷新生成的数据完全一致 */
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function pick(rnd, arr) { return arr[Math.floor(rnd() * arr.length)]; }
+function randInt(rnd, a, b) { return a + Math.floor(rnd() * (b - a + 1)); }
+function pad2(n) { return String(n).padStart(2, "0"); }
+function fmt(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "-";
+  if (typeof n !== "number") return String(n);
+  if (Number.isInteger(n)) return n.toLocaleString("en-US");
+  return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+function pct(n, d) { return d ? (n / d * 100).toFixed(1) + "%" : "-"; }
+function esc(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/* 缺失值识别：空串 / N/A / null / 无 等都算缺失 */
+const MISSING_RE = /^(|n\/a|na|null|nan|none|nil|无|未知|-|—|--|\?)$/i;
+function isMissing(v) {
+  return v === null || v === undefined || MISSING_RE.test(String(v).trim());
+}
+/* 把 "￥1,299.00" 这类脏数字转成数字 */
+function toNum(v) {
+  if (v === null || v === undefined) return NaN;
+  let s = String(v).trim();
+  if (!s || MISSING_RE.test(s)) return NaN;
+  s = s.replace(/[￥¥$,\s]/g, "").replace(/元|块/g, "");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+function quantile(sorted, q) {
+  if (!sorted.length) return NaN;
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos), rest = pos - base;
+  if (sorted[base + 1] !== undefined) return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
+  return sorted[base];
+}
+
+/* ============================================================
+   1. 内置数据生成器（5 个数据集，故意埋脏）
+   每个返回 { columns: [...], rows: [[...]] }
+   ============================================================ */
+
+/* 1.1 订单明细：重复行 / 主键重复 / 金额带￥和逗号 / N/A / 三种日期格式 / 离群值 */
+function genOrders() {
+  const rnd = mulberry32(20261221);
+  const columns = ["订单号", "下单日期", "客户ID", "商品", "数量", "单价", "金额", "城市", "备注"];
+  const goods = [
+    ["机械键盘", 399], ["蓝牙耳机", 249], ["显示器支架", 159], ["USB扩展坞", 129],
+    ["移动硬盘", 459], ["鼠标垫", 39], ["无线路由器", 199], ["高清摄像头", 229],
+    ["笔记本支架", 99], ["键盘腕托", 59]
+  ];
+  const cities = ["武汉", "长沙", "郑州", "南昌", "合肥", "宜昌", "襄阳", "岳阳"];
+  const keys = ["急件", "需发票", "", "", "", "N/A", "null", "无", "顺丰", "", ""];
+
+  const rows = [];
+  for (let i = 0; i < 300; i++) {
+    const orderNo = "SO" + (20260001 + i);
+    const y = 2026, m = randInt(rnd, 1, 5), d = randInt(rnd, 1, 28);
+
+    /* 三种日期写法混用 */
+    const style = randInt(rnd, 0, 2);
+    let dateStr;
+    if (style === 0) dateStr = y + "-" + pad2(m) + "-" + pad2(d);
+    else if (style === 1) dateStr = y + "/" + m + "/" + d;
+    else dateStr = pad2(m) + "/" + pad2(d) + "/" + y;
+
+    const g = pick(rnd, goods);
+    let qty = randInt(rnd, 1, 4);
+    /* 偶发异常数量：0 或负数 */
+    if (rnd() < 0.02) qty = 0;
+    else if (rnd() < 0.02) qty = -1;
+
+    /* 单价：35% 概率写成 "￥1,299.00" 这种脏格式 */
+    let priceVal = g[1] * (rnd() < 0.35 ? randInt(rnd, 1, 3) : 1);
+    let priceCell;
+    if (rnd() < 0.35) priceCell = "￥" + priceVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    else priceCell = String(priceVal);
+
+    let amount = qty * priceVal;
+    /* 埋 5 个离群值 */
+    if (rnd() < 0.017) amount = 12800;
+
+    const custId = "U" + String(randInt(rnd, 1, 120)).padStart(4, "0");
+    rows.push([orderNo, dateStr, custId, g[0], String(qty), priceCell, String(amount), pick(rnd, cities), pick(rnd, keys)]);
+  }
+
+  /* 造 15 条完全重复行 */
+  for (let i = 0; i < 15; i++) {
+    const src = rows[randInt(rnd, 0, rows.length - 1)];
+    rows.push(src.slice());
+  }
+  /* 造 8 个订单号重复（主键冲突） */
+  for (let i = 0; i < 8; i++) {
+    const a = randInt(rnd, 0, 60), b = randInt(rnd, 200, 290);
+    rows[b][0] = rows[a][0];
+  }
+  return { columns, rows };
+}
+
+/* 1.2 产品评价：正 / 中 / 负 + 否定句，评分与文本基本对齐 */
+function genReviews() {
+  const rnd = mulberry32(88991);
+  const columns = ["评价ID", "用户", "评分", "评价文本", "日期", "平台"];
+
+  const pos = [
+    "物流很快，包装完好，东西比我想象的还好，推荐购买",
+    "质量真不错，用了一周没出问题，性价比很高，会回购",
+    "价格实惠，做工细致，外观也漂亮，满意",
+    "客服态度很好，我反馈的问题当天就解决了，点赞",
+    "第二次买了，一如既往地好用，值得推荐",
+    "收到货很惊喜，比同价位的强太多了，好评",
+    "用起来很顺手，说明书清楚，上手简单，喜欢",
+    "细节做得很到位，手感舒服，值得这个价"
+  ];
+  const neu = [
+    "东西一般吧，能用，没什么特别的",
+    "还没拆封，先给个中评，用了再追评",
+    "和图片差不多，不好也不差，就这样",
+    "发货有点慢，东西还行，不算惊喜",
+    "功能都有，就是感觉做工一般般"
+  ];
+  const neg = [
+    "收到就有划痕，做工粗糙，很失望",
+    "用了两天就坏了，联系客服没人理，差评",
+    "和描述完全不符，已经退货了，不推荐",
+    "价格太贵，质量很一般，后悔买了",
+    "包装破损，里面的东西还有异味，不能接受",
+    "续航太差，一天要充两次电，非常不满意",
+    "按键手感很硬，用久了手指疼，不建议买"
+  ];
+  /* 带否定与转折的难例 */
+  const tricky = [
+    "不算贵，但是真的不好用，退货了",
+    "不是不好，是真的很差，别买",
+    "外观不错，可惜质量不行，用了三天就卡",
+    "物流慢得要命，东西倒是没问题，勉强给个中评",
+    "没有想象中差，但也谈不上好，一般般",
+    "客服说没问题，实际根本用不了，太坑了"
+  ];
+
+  const users = ["小明", "阿杰", "Kevin", "橙子", "老张", "Lily", "阿May", "张三", "王五", "小陈"];
+  const platforms = ["淘宝", "京东", "拼多多", "抖音商城"];
+  const rows = [];
+
+  for (let i = 0; i < 200; i++) {
+    const r = rnd();
+    let text, score;
+    if (r < 0.14) { text = pick(rnd, tricky); score = randInt(rnd, 1, 3); }
+    else if (r < 0.62) { text = pick(rnd, pos); score = randInt(rnd, 4, 5); }
+    else if (r < 0.80) { text = pick(rnd, neu); score = 3; }
+    else { text = pick(rnd, neg); score = randInt(rnd, 1, 2); }
+
+    const m = randInt(rnd, 1, 12), d = randInt(rnd, 1, 28);
+    rows.push([
+      "R" + String(i + 1).padStart(4, "0"),
+      pick(rnd, users),
+      String(score),
+      text,
+      "2026-" + pad2(m) + "-" + pad2(d),
+      pick(rnd, platforms)
+    ]);
+  }
+  return { columns, rows };
+}
+
+/* 1.3 用户表：手机号格式混乱、年龄异常、城市大面积缺失 */
+function genUsers() {
+  const rnd = mulberry32(555123);
+  const columns = ["用户ID", "姓名", "手机号", "年龄", "城市", "注册日期"];
+  const surnames = ["张", "王", "李", "赵", "陈", "刘", "杨", "黄", "周", "吴"];
+  const names = ["伟", "芳", "娜", "敏", "静", "磊", "洋", "勇", "艳", "杰", "涛", "明"];
+  const cities = ["武汉", "长沙", "郑州", "南昌", "合肥"];
+  const rows = [];
+
+  for (let i = 0; i < 120; i++) {
+    const uid = "U" + String(i + 1).padStart(4, "0");
+    const name = pick(rnd, surnames) + pick(rnd, names);
+
+    /* 手机号四种写法 + 缺失 */
+    const phoneCore = "138" + String(randInt(rnd, 10000000, 99999999));
+    const style = randInt(rnd, 0, 4);
+    let phone;
+    if (style === 0) phone = phoneCore;
+    else if (style === 1) phone = phoneCore.slice(0, 3) + "-" + phoneCore.slice(3, 7) + "-" + phoneCore.slice(7);
+    else if (style === 2) phone = "+86" + phoneCore;
+    else if (style === 3) phone = " " + phoneCore + " ";
+    else phone = pick(rnd, ["", "N/A", "无", "null"]);
+
+    /* 年龄：正常为主，夹杂 0 / 200 / 缺失 */
+    let age = String(randInt(rnd, 18, 45));
+    const ar = rnd();
+    if (ar < 0.04) age = "0";
+    else if (ar < 0.07) age = "200";
+    else if (ar < 0.12) age = pick(rnd, ["", "N/A", "未知"]);
+
+    /* 城市：40% 缺失 */
+    const city = rnd() < 0.40 ? pick(rnd, ["", "N/A", "null"]) : pick(rnd, cities);
+    const m = randInt(rnd, 1, 12), d = randInt(rnd, 1, 28);
+
+    rows.push([uid, name, phone, age, city, "2025-" + pad2(m) + "-" + pad2(d)]);
+  }
+  return { columns, rows };
+}
+
+/* 1.4 销售流水：负销售额（退货）、极端值、客流为 0 */
+function genSales() {
+  const rnd = mulberry32(31415);
+  const columns = ["日期", "门店", "品类", "销售额", "客流量", "客单价"];
+  const stores = ["武昌店", "汉口店", "洪山店", "江夏店", "青山店"];
+  const cats = ["饮料", "零食", "生鲜", "日化", "烘焙"];
+  const rows = [];
+
+  for (let i = 0; i < 150; i++) {
+    const m = randInt(rnd, 1, 6), d = randInt(rnd, 1, 28);
+    let amount = randInt(rnd, 3000, 28000);
+    const r = rnd();
+    if (r < 0.06) amount = -randInt(rnd, 500, 3000);   /* 退货 */
+    else if (r < 0.10) amount = 999999;                 /* 录入错误 */
+
+    let traffic = randInt(rnd, 40, 900);
+    if (rnd() < 0.05) traffic = 0;
+
+    const avg = traffic ? Math.round(amount / traffic) : 0;
+    rows.push([`2026-${pad2(m)}-${pad2(d)}`, pick(rnd, stores), pick(rnd, cats), String(amount), String(traffic), String(avg)]);
+  }
+  return { columns, rows };
+}
+
+/* 1.5 纯文本：新闻稿（用于演示「统计文章的xxx」） */
+function genNews() {
+  const columns = ["正文"];
+  const paragraph = [
+    "人工智能正在改变我们的工作方式。过去需要分析师手工打开表格、一行行复制粘贴，现在只要写几行代码就能自动读取、清洗和统计。",
+    "Python 的数据分析工具链已经比较成熟，pandas 负责表格处理，matplotlib 负责画图，jieba 负责中文分词，自然语言处理让文本分析进入新的阶段。",
+    "大语言模型出现以后，很多原来需要专业团队才能完成的任务，现在一个人也做得动了。不过工具再好，前提还是数据要干净，指标要清楚，不然算出来的结果没法用。",
+    "在制造业现场，传感器每天产生大量数据，设备状态、能耗、良品率都需要实时监控。数据分析不再是互联网公司的专属技能，传统行业同样需要。"
+  ].join("\n\n");
+  return { columns, rows: [[paragraph]] };
+}
+
+/* 1.6 客服对话：纯文本会话记录，带情绪和重复话术 */
+function genTickets() {
+  const columns = ["对话记录"];
+  const sessions = [
+    "用户：我买的耳机左耳没声音，怎么回事\n客服：您好，请先确认是否配对成功，长按三秒重置试试。\n用户：试了两次，还是没声音，是不是坏的\n客服：非常抱歉给您带来不便，我这边为您登记换货，48 小时内会有专员联系您。\n用户：行吧，希望快点，我这边比较急\n客服：已为您加急处理，感谢理解。",
+    "用户：订单显示已签收，但我没收到货\n客服：麻烦提供一下订单号，我帮您查物流轨迹。\n用户：SO20260088\n客服：查询到包裹在驿站暂存，取件码 8823，麻烦您去取一下。\n用户：哦，好的，谢谢\n客服：不客气，有问题随时联系。",
+    "用户：你们这个价格比隔壁贵了不少\n客服：我们的商品包含两年质保和上门服务，价格会略高一些。\n用户：质保是虚的吧，坏了还不是要寄回去\n客服：质保期内我们承担双向运费，不需要您付费。\n用户：那还行，我再考虑下。",
+    "用户：发票什么时候能开\n客服：下单时勾选开票，发货后三个工作日内会发到您邮箱。\n用户：我没找到勾选的地方\n客服：可以在订单详情页补开，我现在帮您提交。\n用户：好，麻烦你。",
+    "用户：这个颜色和图片差太多了吧，明显偏暗\n客服：屏幕显示会有色差，实物是深灰偏蓝。\n用户：那也差太多了，我要退货\n客服：可以，已为您发起退货，运费我们承担。\n用户：这还差不多。",
+    "用户：能不能便宜点，我要买三个\n客服：满三件可以享九折，我给您发个优惠券。\n用户：九折还是有点贵\n客服：已经是目前能给到的最低价了，您可以关注一下活动日。\n用户：那我再等等。",
+    "用户：物流三天没更新了，是不是丢件了\n客服：我查一下，包裹目前在分拨中心，预计明天到达。\n用户：每次都说预计明天\n客服：理解您的心情，我这边已经催单，如有异常会第一时间通知您。",
+    "用户：说明书是英文的，看不懂\n客服：我们提供中文电子版，稍后发到您下单的手机号。\n用户：能不能直接发微信\n客服：可以的，稍后添加您。\n用户：好，谢谢。"
+  ];
+  return { columns, rows: sessions.map(s => [s]) };
+}
+
+/* 1.7 商品短评：50 条纯文本评论，每行一条（txt 示例） */
+function genCommentsTxt() {
+  const rnd = mulberry32(70707);
+  const columns = ["评论"];
+  const pool = [
+    "包装很结实，里外两层气泡膜，东西一点没磕到，好评",
+    "用了三天，续航确实比之前那款强，一天一充够了",
+    "颜色比图片深一点，但质感不错，能接受",
+    "按键有点松，按下去回弹慢，做工一般",
+    "客服回复很快，我问了七八个问题都耐心答了",
+    "价格偏高，同配置的别家便宜一百多，不太值",
+    "到手就发现屏幕有一道细划痕，申请换货了",
+    "音质超出预期，低音有量感，这个价位很可以",
+    "说明书太简单了，装了半天才搞明白怎么连",
+    "第二次回购，送朋友的，一如既往稳定",
+    "快递慢，下单五天还没到，体验很差",
+    "接口有点紧，插拔费劲，怕用久了会松",
+    "外观简洁，放桌上不占地方，挺喜欢",
+    "收到的时候盒子是瘪的，里面东西没事，就是心里不舒服",
+    "功能都能用，但塑料感重，不像这个价格的东西",
+    "用了两周没出问题，稳定性还行，继续观察",
+    "赠品没了，问客服说送完了，有点失望",
+    "尺寸比想象的大，量了一下和详情页写的一致，是我没看清",
+    "散热一般，连续用两小时外壳有点烫",
+    "性价比很高，该有的功能都有，推荐学生党",
+    "开机有异响，联系售后让寄回去检测，麻烦",
+    "颜色很正，做工细致，细节处理得不错",
+    "充电口有点歪，能充上但是看着别扭",
+    "物流很快，隔天就到了，包装也完好",
+    "声音有点闷，调了均衡器好一些，凑合能用"
+  ];
+  const rows = [];
+  for (let i = 0; i < 50; i++) rows.push([pick(rnd, pool)]);
+  return { columns, rows };
+}
+
+/* 1.8 学生成绩：缺考记「-」、百分制与五分制混用、总分含文字 */
+function genScores() {
+  const rnd = mulberry32(20251212);
+  const columns = ["学号", "姓名", "班级", "高数", "大物", "Python", "总分"];
+  const surnames = ["张", "王", "李", "赵", "陈", "刘", "杨", "黄", "周", "吴", "徐", "孙"];
+  const names = ["伟", "芳", "娜", "敏", "静", "磊", "洋", "勇", "艳", "杰", "涛", "明", "婷", "浩"];
+  const classes = ["电信1班", "电信2班", "通信1班", "自动化1班"];
+  const rows = [];
+
+  for (let i = 0; i < 200; i++) {
+    const sid = "20253" + String(1000 + i);
+    const name = pick(rnd, surnames) + pick(rnd, names);
+    const cls = pick(rnd, classes);
+
+    /* 三科：偶发缺考（-），偶发用五分制 */
+    const mk = () => {
+      const r = rnd();
+      if (r < 0.05) return "-";                                   /* 缺考 */
+      if (r < 0.12) return (randInt(rnd, 30, 50) / 10).toFixed(1); /* 五分制 3.0~5.0 */
+      if (r < 0.16) return "缺考";
+      return String(randInt(rnd, 45, 98));
+    };
+    const a = mk(), b = mk(), c = mk();
+
+    /* 总分：能算就算，算不了写「待定」 */
+    let total;
+    const na = toNum(a), nb = toNum(b), nc = toNum(c);
+    if (Number.isFinite(na) && Number.isFinite(nb) && Number.isFinite(nc) && na > 10 && nb > 10 && nc > 10) {
+      total = String(na + nb + nc);
+    } else if (rnd() < 0.5) {
+      total = "待定";
+    } else {
+      total = "";
+    }
+
+    rows.push([sid, name, cls, a, b, c, total]);
+  }
+
+  /* 造 6 个学号重复 */
+  for (let i = 0; i < 6; i++) {
+    rows[180 + i][0] = rows[i * 7][0];
+  }
+  return { columns, rows };
+}
+
+/* 1.9 物流时效：负天数、999、运费带单位、日期格式不统一 */
+function genLogistics() {
+  const rnd = mulberry32(90210);
+  const columns = ["运单号", "发货城市", "收货城市", "下单日期", "签收日期", "运输天数", "运费"];
+  const cities = ["武汉", "长沙", "郑州", "南昌", "合肥", "宜昌", "上海", "广州"];
+  const rows = [];
+
+  for (let i = 0; i < 180; i++) {
+    const m = randInt(rnd, 1, 6), d = randInt(rnd, 1, 25);
+    const send = "2026-" + pad2(m) + "-" + pad2(d);
+
+    let days = randInt(rnd, 1, 7);
+    const r = rnd();
+    if (r < 0.06) days = -randInt(rnd, 1, 5);   /* 签收早于发货 */
+    else if (r < 0.09) days = 999;              /* 录入错误 */
+
+    /* 签收日期按天数推，负数会导致签收日期早于发货 */
+    const sd = new Date(2026, m - 1, d + days);
+    const sign = "2026/" + (sd.getMonth() + 1) + "/" + sd.getDate();
+
+    const fee = rnd() < 0.3 ? randInt(rnd, 8, 35) + "元" : String(randInt(rnd, 8, 35));
+    rows.push(["YD" + String(880000 + i), pick(rnd, cities), pick(rnd, cities), send, sign, String(days), fee]);
+  }
+  return { columns, rows };
+}
+
+/* 1.8 员工花名册：工号重复 / 月薪带「万」「k」 / 入职日期三种写法 / 邮箱缺失 */
+function genStaff() {
+  const rnd = mulberry32(20260721);
+  const columns = ["工号", "姓名", "部门", "入职日期", "月薪", "绩效", "邮箱"];
+  const depts = ["研发部", "市场部", "销售部", "人事部", "财务部", "客服部"];
+  const sur = "赵钱孙李周吴郑王冯陈卫蒋沈韩杨朱秦许何吕施张孔曹严华金魏陶姜";
+  const given = ["伟", "芳", "娜", "秀英", "敏", "静", "丽", "强", "磊", "洋", "艳", "勇", "军", "杰", "娟", "涛", "明", "超", "霞", "琳"];
+  const perf = ["A", "B", "B", "C", "A+", "", "N/A", "优", "良", "3.5", "4.0"];
+
+  const rows = [];
+  for (let i = 0; i < 200; i++) {
+    const id = "E" + (1001 + i);
+    const name = sur[randInt(rnd, 0, sur.length - 1)] + pick(rnd, given);
+
+    /* 部门缺失占了 6% */
+    const dept = rnd() < 0.06 ? pick(rnd, ["", "N/A", "待定"]) : pick(rnd, depts);
+
+    /* 入职日期：横杠 / 斜杠 / 中文三种写法 */
+    const y = randInt(rnd, 2015, 2026), m = randInt(rnd, 1, 12), d = randInt(rnd, 1, 28);
+    const style = randInt(rnd, 0, 2);
+    const date = style === 0 ? y + "-" + pad2(m) + "-" + pad2(d)
+      : style === 1 ? y + "/" + m + "/" + d
+        : y + "年" + m + "月" + d + "日";
+
+    /* 月薪：同一个意思四种写法 */
+    const base = randInt(rnd, 6000, 28000);
+    const s = rnd();
+    let salary;
+    if (s < 0.22) salary = (base / 10000).toFixed(1) + "万";
+    else if (s < 0.4) salary = Math.round(base / 1000) + "k";
+    else if (s < 0.5) salary = "￥" + base.toLocaleString("en-US");
+    else salary = String(base);
+
+    const mail = rnd() < 0.12 ? pick(rnd, ["", "N/A", "无"]) : "user" + id.slice(1) + "@corp.com";
+
+    rows.push([id, name, dept, date, salary, pick(rnd, perf), mail]);
+  }
+
+  /* 5 个工号重复（一人两条记录） */
+  for (let i = 0; i < 5; i++) {
+    const src = rows[randInt(rnd, 0, rows.length - 1)].slice();
+    src[4] = String(randInt(rnd, 7000, 20000));
+    rows.push(src);
+  }
+  return { columns, rows };
+}
+
+/* 1.9 商品库存：负数超卖 / 99999 占位 / 单价带元 / SKU 重复 / 类别别名混用 */
+function genStock() {
+  const rnd = mulberry32(20260805);
+  const columns = ["SKU", "品名", "类别", "库存", "单价", "上架日期", "状态"];
+  const cats = ["数码", "数码产品", "配件", "外设", "办公", "办公用品"];
+  const names = ["机械键盘", "蓝牙耳机", "显示器支架", "USB扩展坞", "移动硬盘", "鼠标垫",
+    "无线路由器", "高清摄像头", "笔记本支架", "键盘腕托", "显示器", "HDMI线"];
+
+  const rows = [];
+  for (let i = 0; i < 160; i++) {
+    const sku = "SKU" + String(30001 + i);
+    const name = pick(rnd, names);
+
+    /* 库存：正常 / 负数 / 99999 / 缺失 */
+    let stock;
+    const t = rnd();
+    if (t < 0.09) stock = String(-randInt(rnd, 1, 30));
+    else if (t < 0.16) stock = "99999";
+    else if (t < 0.22) stock = pick(rnd, ["", "N/A", "待盘"]);
+    else stock = String(randInt(rnd, 5, 480));
+
+    /* 单价三种写法 */
+    const price = randInt(rnd, 19, 1299);
+    const ps = rnd();
+    const priceCell = ps < 0.2 ? price + "元" : ps < 0.35 ? "￥" + price : String(price);
+
+    const y = 2025 + (rnd() < 0.5 ? 0 : 1);
+    const date = y + "-" + pad2(randInt(rnd, 1, 12)) + "-" + pad2(randInt(rnd, 1, 28));
+
+    rows.push([sku, name, pick(rnd, cats), stock, priceCell, date, pick(rnd, ["在售", "在售", "在售", "下架", "售罄", "", "N/A"])]);
+  }
+
+  /* 10 条 SKU 重复：同一货品录了两遍，库存数字还不一样 */
+  for (let i = 0; i < 10; i++) {
+    const src = rows[randInt(rnd, 0, rows.length - 1)].slice();
+    src[3] = String(randInt(rnd, 0, 200));
+    rows.push(src);
+  }
+  return { columns, rows };
+}
+
+/* 1.10 气象观测：温度带℃ / 缺测记「–」 / 最高温低于最低温 / 日期重复 */
+function genWeather() {
+  const rnd = mulberry32(20260913);
+  const columns = ["观测日期", "城市", "最高温", "最低温", "降水量", "湿度", "风向"];
+  const cities = ["武汉", "咸宁", "宜昌", "襄阳", "长沙", "南昌", "合肥", "郑州"];
+  const winds = ["北风", "南风", "东风", "西风", "东南风", "静风", "", "N/A"];
+
+  const rows = [];
+  for (let day = 1; day <= 30; day++) {
+    for (const city of cities) {
+      const date = "2026-07-" + pad2(day);
+      const low = randInt(rnd, 18, 27);
+      let high = low + randInt(rnd, 3, 11);
+
+      /* 3% 概率把最高最低弄反，模拟录入错误 */
+      let highCell = rnd() < 0.22 ? high + "℃" : String(high);
+      let lowCell = rnd() < 0.22 ? low + "℃" : String(low);
+      if (rnd() < 0.03) { const tmp = highCell; highCell = lowCell; lowCell = tmp; }
+
+      const rain = rnd() < 0.2 ? "微量" : rnd() < 0.22 ? "–" : String(randInt(rnd, 0, 90));
+      const hum = randInt(rnd, 48, 96);
+      const humCell = rnd() < 0.3 ? hum + "%" : String(hum);
+
+      rows.push([date, city, highCell, lowCell, rain, humCell, pick(rnd, winds)]);
+    }
+  }
+
+  /* 8 条日期重复：同城同天录了两次 */
+  for (let i = 0; i < 8; i++) {
+    const src = rows[randInt(rnd, 0, rows.length - 1)].slice();
+    rows.push(src);
+  }
+  return { columns, rows };
+}
+
+/* 1.11 网站访问日志：停留时长带 s / 99999 / 设备写法不统一 / 转化列五种编码 */
+function genWeblog() {
+  const rnd = mulberry32(20261017);
+  const columns = ["访问时间", "用户ID", "页面", "停留秒数", "设备", "来源", "是否转化"];
+  const pages = ["/首页", "/商品详情", "/购物车", "/结算", "/个人中心", "/搜索"];
+  const devices = ["iOS", "ios", "Android", "android", "PC", "苹果", "安卓", ""];
+  const from = ["直接访问", "搜索", "朋友圈", "广告", "", "N/A"];
+
+  const rows = [];
+  for (let i = 0; i < 300; i++) {
+    const day = randInt(rnd, 1, 7);
+    const time = "2026-10-" + pad2(day) + " " + pad2(randInt(rnd, 0, 23)) + ":" + pad2(randInt(rnd, 0, 59)) + ":" + pad2(randInt(rnd, 0, 59));
+    const uid = "U" + String(randInt(rnd, 1, 800)).padStart(4, "0");
+
+    /* 停留秒数：正常 / 带 s / 99999 */
+    let stay;
+    const t = rnd();
+    if (t < 0.06) stay = "99999";
+    else if (t < 0.16) stay = randInt(rnd, 5, 600) + "s";
+    else if (t < 0.2) stay = "0";
+    else stay = String(randInt(rnd, 8, 620));
+
+    rows.push([time, uid, pick(rnd, pages), stay, pick(rnd, devices), pick(rnd, from),
+      pick(rnd, ["1", "0", "Y", "N", "是", "否", "TRUE", "false"])]);
+  }
+  return { columns, rows };
+}
+
+/* 1.12 六月订单：列名与「订单明细_脏」完全一致，专门用来演示合并 */
+function genOrdersJun() {
+  const rnd = mulberry32(20261111);
+  const columns = ["订单号", "下单日期", "客户ID", "商品", "数量", "单价", "金额", "城市", "备注"];
+  const goods = [
+    ["机械键盘", 399], ["蓝牙耳机", 249], ["显示器支架", 159], ["USB扩展坞", 129],
+    ["移动硬盘", 459], ["鼠标垫", 39], ["无线路由器", 199], ["高清摄像头", 229],
+    ["笔记本支架", 99], ["键盘腕托", 59]
+  ];
+  const cities = ["武汉", "长沙", "郑州", "南昌", "合肥", "宜昌", "襄阳", "岳阳"];
+  const notes = ["", "", "", "需发票", "急件", "顺丰"];
+
+  const rows = [];
+  for (let i = 0; i < 120; i++) {
+    const g = pick(rnd, goods);
+    const qty = randInt(rnd, 1, 4);
+    const price = g[1];
+    const amount = qty * price;
+    const priceCell = rnd() < 0.3 ? "￥" + price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(price);
+
+    rows.push([
+      "SO" + (20260601 + i),
+      "2026-06-" + pad2(randInt(rnd, 1, 30)),
+      "U" + String(randInt(rnd, 1, 120)).padStart(4, "0"),
+      g[0], String(qty), priceCell, String(amount),
+      pick(rnd, cities), pick(rnd, notes)
+    ]);
+  }
+
+  /* 只留 2 条重复，比上半年的干净得多 */
+  for (let i = 0; i < 2; i++) rows.push(rows[randInt(rnd, 0, rows.length - 1)].slice());
+  return { columns, rows };
+}
+
+/* 数据集登记表 */
+const DATASETS = {
+  orders: {
+    key: "orders",
+    name: "订单明细_脏.csv",
+    icon: "🧾",
+    kind: "table",
+    textCol: "备注",
+    desc: "300 条电商订单，一张典型的「拿到手不能直接用」的表。埋了 6 类常见脏点，正好用来演示清洗流程。",
+    dirty: ["重复行 15 条", "订单号重复 8 个", "金额带￥和逗号", "N/A 缺失", "三种日期格式", "12800 离群值"],
+    build: genOrders
+  },
+  reviews: {
+    key: "reviews",
+    name: "产品评价_200条.csv",
+    icon: "💬",
+    kind: "table",
+    textCol: "评价文本",
+    desc: "200 条中文产品评价，评分 1~5 与文本情感基本对齐，另外掺了 6 条带否定和转折的难例。",
+    dirty: ["否定句", "转折句", "评分与文本不完全一致"],
+    build: genReviews
+  },
+  users: {
+    key: "users",
+    name: "用户表_缺失.csv",
+    icon: "👤",
+    kind: "table",
+    textCol: "姓名",
+    desc: "120 个用户，专治各种不规整：手机号四种写法、年龄出现 0 和 200、城市缺失率 40%。",
+    dirty: ["手机号格式混乱", "年龄异常 0/200", "城市缺失 40%"],
+    build: genUsers
+  },
+  sales: {
+    key: "sales",
+    name: "销售流水_异常.csv",
+    icon: "📈",
+    kind: "table",
+    textCol: "门店",
+    desc: "150 条门店日流水，混入了退货产生的负数、录入错误造成的 999999，以及客流为 0 的记录。",
+    dirty: ["负销售额", "999999 极端值", "客流为 0"],
+    build: genSales
+  },
+  news: {
+    key: "news",
+    name: "新闻稿_纯文本.txt",
+    icon: "📄",
+    kind: "text",
+    textCol: "正文",
+    desc: "四段中文新闻稿，没有表格结构，专门用来演示「帮我统计这篇文章的字数 / 词频 / 情感」。",
+    dirty: ["无表头", "长文本"],
+    build: genNews
+  },
+  scores: {
+    key: "scores",
+    name: "学生成绩_混制.csv",
+    icon: "🎓",
+    kind: "table",
+    textCol: "姓名",
+    desc: "200 条学生成绩，最麻烦的是百分制和五分制混在同一列，还有「-」「缺考」这类非数字。",
+    dirty: ["百分制/五分制混用", "缺考记-", "总分含「待定」", "学号重复 6 个"],
+    build: genScores
+  },
+  logistics: {
+    key: "logistics",
+    name: "物流时效_异常.csv",
+    icon: "🚚",
+    kind: "table",
+    textCol: "运单号",
+    desc: "180 条运单，运输天数出现负数和 999，运费有的带「元」字，日期两种写法混用。",
+    dirty: ["负运输天数", "999 异常", "运费带单位", "日期格式不一"],
+    build: genLogistics
+  },
+  staff: {
+    key: "staff",
+    name: "员工花名册_脏.csv",
+    icon: "🧑‍💼",
+    kind: "table",
+    textCol: "姓名",
+    desc: "205 名员工的人事档案。月薪同一个意思四种写法（1.2万 / 12k / ￥12000 / 12000），入职日期三套格式，邮箱和部门有缺。",
+    dirty: ["工号重复 5 个", "月薪四种写法", "入职日期三格式", "邮箱缺失 12%"],
+    build: genStaff
+  },
+  stock: {
+    key: "stock",
+    name: "商品库存_异常.csv",
+    icon: "📦",
+    kind: "table",
+    textCol: "品名",
+    desc: "170 条库存记录。负数代表超卖、99999 是系统占位、单价有时带「元」，还有 10 个 SKU 录了两遍且库存对不上。",
+    dirty: ["负库存 9%", "99999 占位", "SKU 重复 10 个", "类别别名混用"],
+    build: genStock
+  },
+  weather: {
+    key: "weather",
+    name: "气象观测_缺测.csv",
+    icon: "🌡️",
+    kind: "table",
+    textCol: "城市",
+    desc: "8 座城市 30 天的观测记录。温度有的带「℃」，缺测写成「–」，降水量里的「微量」不是数字，还混进了最高温低于最低温的错行。",
+    dirty: ["最高温<最低温", "缺测记–", "降水写「微量」", "同城同日重复"],
+    build: genWeather
+  },
+  weblog: {
+    key: "weblog",
+    name: "网站访问日志_脏.csv",
+    icon: "🌐",
+    kind: "table",
+    textCol: "页面",
+    desc: "300 条站点访问日志。停留时长有的带 s，还混了 99999；设备 iOS/ios/苹果 三种写法；「是否转化」列有 1/0/Y/N/是/否 五种编码。",
+    dirty: ["设备别名不统一", "转化五种编码", "99999 异常", "停留带单位"],
+    build: genWeblog
+  },
+  ordersJun: {
+    key: "ordersJun",
+    name: "订单明细_6月.csv",
+    icon: "🗓️",
+    kind: "table",
+    textCol: "备注",
+    desc: "122 条六月订单，列名和「订单明细_脏」一模一样，但干净得多。拿它和上面那份一起勾选，就能演示按行合并。",
+    dirty: ["仅 2 条重复", "金额仍带￥"],
+    build: genOrdersJun
+  }
+};
+
+/* 情感分析专用的文本素材库：不在数据预览里出现，只在右侧情感面板里调用 */
+const SENTI_CORPUS = {
+  comments: {
+    key: "comments",
+    name: "商品短评_50条.txt",
+    icon: "⭐",
+    desc: "50 条商品短评，每条一两句，正负混在一起，还掺了反讽。",
+    build: genCommentsTxt
+  },
+  tickets: {
+    key: "tickets",
+    name: "客服对话_8段.txt",
+    icon: "🎧",
+    desc: "8 段完整客服会话，有抱怨、有妥协、有满意，情绪起伏明显。",
+    build: genTickets
+  }
+};
+
+/* ============================================================
+   2. 应用状态
+   ============================================================ */
+const state = {
+  current: null,        /* 当前载入的数据集对象 */
+  previewing: null,     /* 右侧正在预览的数据集 key */
+  selected: [],         /* 左侧勾选的数据集 key，可多选，用于对比 / 合并 */
+  history: []           /* 对话记录，用于上下文 */
+};
+
+/* ============================================================
+   3. 表格分析基础函数
+   ============================================================ */
+
+/* 列类型推断：数值 / 日期 / 文本 */
+function inferType(colIdx, rows) {
+  let num = 0, date = 0, total = 0;
+  for (const r of rows) {
+    const v = r[colIdx];
+    if (isMissing(v)) continue;
+    total++;
+    if (Number.isFinite(toNum(v))) num++;
+    else if (!Number.isNaN(Date.parse(String(v).replace(/\//g, "-")))) date++;
+  }
+  if (!total) return "空列";
+  if (num / total > 0.9) return "数值";
+  if (date / total > 0.9) return "日期";
+  return "文本";
+}
+
+/* 一次性算出整张表的字段画像，多个 handler 复用 */
+function profile(ds) {
+  const { columns, rows } = ds;
+  return columns.map((name, i) => {
+    let miss = 0, uniq = new Set(), nums = [];
+    for (const r of rows) {
+      const v = r[i];
+      if (isMissing(v)) { miss++; continue; }
+      uniq.add(String(v));
+      const n = toNum(v);
+      if (Number.isFinite(n)) nums.push(n);
+    }
+    return {
+      name, index: i,
+      type: inferType(i, rows),
+      miss, missRate: rows.length ? miss / rows.length : 0,
+      uniq: uniq.size,
+      nums
+    };
+  });
+}
+
+/* 数据健康分：缺失、重复、极端值、格式不统一，四类问题各自扣分（0~100），结果缓存 */
+function health(ds) {
+  if (ds._health) return ds._health;
+  const p = profile(ds);
+  const rows = ds.rows.length;
+  const cols = ds.columns.length || 1;
+  const cells = Math.max(1, rows * cols);
+
+  /* 1) 缺失 */
+  let miss = 0;
+  p.forEach(c => { miss += c.miss; });
+
+  /* 2) 完全重复行 */
+  const seen = new Set();
+  let dup = 0;
+  ds.rows.forEach(r => {
+    const k = r.join("\u0001");
+    if (seen.has(k)) dup++;
+    else seen.add(k);
+  });
+
+  /* 3) 极端值：用 3 倍 IQR 兜，避免把正常的长尾当成异常 */
+  const bounds = [];
+  p.forEach(c => {
+    if (c.type !== "数值" || c.nums.length < 5) return;
+    const s = c.nums.slice().sort((a, b) => a - b);
+    const q1 = quantile(s, 0.25), q3 = quantile(s, 0.75), iqr = q3 - q1;
+    if (iqr > 0) bounds.push({ index: c.index, low: q1 - 3 * iqr, high: q3 + 3 * iqr });
+  });
+  let bad = 0;
+  if (bounds.length) {
+    ds.rows.forEach(r => {
+      if (bounds.some(b => {
+        const v = toNum(r[b.index]);
+        return Number.isFinite(v) && (v < b.low || v > b.high);
+      })) bad++;
+    });
+  }
+
+  /* 4) 格式不统一：本来该是数字的列，混着 ￥ 元 万 k % ℃ 这类符号 */
+  let messy = 0;
+  const mixedCols = [];
+  p.forEach(c => {
+    let withUnit = 0, numericish = 0;
+    ds.rows.forEach(r => {
+      const v = r[c.index];
+      if (isMissing(v)) return;
+      const s = String(v).trim();
+      if (/[0-9]/.test(s)) numericish++;
+      if (/[￥¥$]|元|万|k$|%|℃/.test(s)) withUnit++;
+    });
+    if (numericish >= rows * 0.3 && withUnit >= 3) {
+      mixedCols.push(c.name);
+      messy += withUnit;
+    }
+  });
+
+  const missRate = miss / cells;
+  const dupRate = rows ? dup / rows : 0;
+  const badRate = rows ? bad / rows : 0;
+
+  const score = Math.max(0, Math.min(100, Math.round(
+    100 - missRate * 160 - dupRate * 300 - badRate * 200 - mixedCols.length * 8
+  )));
+
+  ds._health = {
+    score, missRate, dupRate, badRate,
+    miss, dup, bad, messy, mixedCols: mixedCols,
+    cells, rows, cols
+  };
+  return ds._health;
+}
+
+/* 算某一列的平均文本长度，用来判断适不适合做文本分析 */
+function avgTextLen(ds, tc) {
+  let len = 0, cnt = 0;
+  for (const r of ds.rows) {
+    const v = r[tc.index];
+    if (!isMissing(v)) { len += String(v).length; cnt++; }
+  }
+  return cnt ? len / cnt : 0;
+}
+
+/* 取表格中的文本列：优先用数据集声明的 textCol */
+function textColumn(ds) {
+  if (ds.textCol && ds.columns.includes(ds.textCol)) {
+    return { index: ds.columns.indexOf(ds.textCol), name: ds.textCol };
+  }
+  /* 退而求其次：找平均长度最长的文本列 */
+  const cols = profile(ds).filter(c => c.type === "文本");
+  if (!cols.length) return null;
+  let best = null, bestLen = -1;
+  for (const c of cols) {
+    let len = 0, cnt = 0;
+    for (const r of ds.rows) {
+      const v = r[c.index];
+      if (!isMissing(v)) { len += String(v).length; cnt++; }
+    }
+    const avg = cnt ? len / cnt : 0;
+    if (avg > bestLen) { bestLen = avg; best = c; }
+  }
+  return { index: best.index, name: best.name };
+}
+
+/* ============================================================
+   4. 中文分词（浏览器端，无需 jieba）
+   ============================================================ */
+const STOPWORDS = new Set(("的 了 是 在 我 有 和 就 不 人 都 一 一个 上 也 很 到 说 要 去 你 会 着 没有 看 好 自己 这 " +
+  "那 他 她 它 们 与 及 或 而 但 但是 如果 因为 所以 可以 这个 那个 什么 怎么 还 被 把 给 让 对 中 里 从 " +
+  "为 以 之 其 于 并 则 就 又 再 更 最 一直 已经 现在 过去 需要 只要 就能 不是 就是 还是 一样 这样 那样 一些 " +
+  "我们 你们 他们 以及 不过 而且 然后 因此 只是 比较 非常 特别 一个 一些 这种 那次 之后 之前 时候").split(/\s+/));
+
+/* 简易最大正向匹配词典，作为 Intl.Segmenter 不可用时的兜底 */
+const FALLBACK_DICT = new Set(("数据 分析 人工 智能 大语言 模型 工作 方式 过去 需要 分析师 手工 打开 表格 " +
+  "复制 粘贴 现在 只要 代码 自动 读取 清洗 统计 Python 工具 成熟 处理 负责 画图 中文 分词 自然 语言 " +
+  "文本 阶段 出现 以后 很多 原来 专业 团队 完成 任务 一个人 工具 前提 还是 干净 指标 清楚 不然 算出来 " +
+  "结果 没法 使用 制造 现场 传感器 每天 产生 大量 设备 状态 能耗 良品率 实时 监控 互联网 公司 专属 技能 " +
+  "传统 行业 同样 质量 不错 物流 很快 包装 完好 东西 想象 推荐 购买 性价比 很高 回购 价格 实惠 做工 细致 " +
+  "外观 漂亮 满意 客服 态度 很好 反馈 问题 当天 解决 点赞 第二次 一如既往 好用 收到 惊喜 同价位 好评 " +
+  "顺手 说明书 上手 简单 喜欢 细节 到位 手感 舒服 值得 一般 能用 特别 拆封 中评 追评 图片 差不多 发货 " +
+  "有点 慢 还行 不算 惊喜 功能 都有 感觉 一般般 划痕 粗糙 失望 两天 坏了 联系 没人 差评 描述 完全 不符 " +
+  "退货 不推荐 太贵 后悔 破损 异味 接受 续航 太差 一天 两次 非常 不满意 按键 很硬 手指 建议 涨价").split(/\s+/));
+
+function tokenize(text) {
+  const clean = String(text).replace(/[^\u4e00-\u9fa5a-zA-Z0-9]+/g, " ").trim();
+  if (!clean) return [];
+
+  /* 优先使用浏览器原生分词（Chromium 支持中文） */
+  if (typeof Intl !== "undefined" && Intl.Segmenter) {
+    try {
+      const seg = new Intl.Segmenter("zh-CN", { granularity: "word" });
+      const out = [];
+      for (const s of seg.segment(clean)) {
+        if (s.isWordLike) out.push(s.segment);
+      }
+      if (out.length) return out;
+    } catch (e) { /* 降级 */ }
+  }
+
+  /* 兜底：最大正向匹配，最长 4 字 */
+  const out = [];
+  let i = 0;
+  while (i < clean.length) {
+    let matched = "";
+    for (let len = 4; len >= 1; len--) {
+      const cand = clean.substr(i, len);
+      if (cand.length < len) continue;
+      if (len === 1 || FALLBACK_DICT.has(cand)) { matched = cand; break; }
+    }
+    if (!matched) matched = clean[i];
+    if (matched.trim()) out.push(matched);
+    i += matched.length || 1;
+  }
+  return out;
+}
+
+function wordFreq(text, topN) {
+  const words = tokenize(text);
+  const stopRemoved = words.filter(w => !STOPWORDS.has(w) && w.length > 1);
+  const counter = new Map();
+  for (const w of stopRemoved) counter.set(w, (counter.get(w) || 0) + 1);
+  const list = [...counter.entries()]
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value);
+  return {
+    totalTokens: words.length,
+    validTokens: stopRemoved.length,
+    unique: counter.size,
+    list: list.slice(0, topN || 15),
+    all: list
+  };
+}
+
+/* ============================================================
+   5. 情感分析（词典 + 否定 + 程度副词）
+   ============================================================ */
+const POS_WORDS = ("好 很好 不错 棒 满意 喜欢 推荐 划算 快 清晰 耐用 惊喜 值 赞 优秀 舒服 方便 实惠 " +
+  "漂亮 精致 细致 到位 顺手 简单 清楚 好用 给力 完美 靠谱 良心 超值 痛快 舒服 省心 正品 一致 准时 " +
+  "热情 耐心 专业 及时 到位 没问题 可以 还行 中意 认可").split(/\s+/);
+
+const NEG_WORDS = ("差 很差 烂 失望 退货 慢 贵 垃圾 卡 坏 坑 难用 差评 后悔 粗糙 划痕 异味 破损 不符 " +
+  "太差 不行 不满意 不能接受 没人理 没人 硬 疼 麻烦 吵 重 假 次 亏 郁闷 生气 无语 敷衍 拖延 " +
+  "错了 少了 漏了 脏 旧 劣质 隐患 报警 死机 闪退 掉线 漏水 断了").split(/\s+/);
+
+const NEGATORS = ["不", "没", "没有", "无", "非", "别", "未", "不算", "不太", "不够", "不是", "谈不上", "并没有"];
+const INTENSIFIERS = { "非常": 1.7, "特别": 1.6, "太": 1.6, "超": 1.5, "极": 1.8, "十分": 1.6, "很": 1.4, "真": 1.4, "最": 1.6, "相当": 1.5, "有点": 0.6, "稍微": 0.5, "比较": 0.8, "还算": 0.7 };
+
+const POS_SET = new Set(POS_WORDS);
+const NEG_SET = new Set(NEG_WORDS);
+
+/* 详细版：除了分数，还返回命中了哪些词、哪个被否定翻转、哪个被程度副词放大 */
+function sentimentDetail(text) {
+  const s = String(text);
+  let score = 0;
+  const hits = [];
+
+  /* 逐字扫描，优先匹配长词 */
+  for (let i = 0; i < s.length; i++) {
+    let word = null, polarity = 0, len = 1;
+    for (const L of [3, 2, 1]) {
+      const cand = s.substr(i, L);
+      if (cand.length < L) continue;
+      if (POS_SET.has(cand)) { word = cand; polarity = 1; len = L; break; }
+      if (NEG_SET.has(cand)) { word = cand; polarity = -1; len = L; break; }
+    }
+    if (!word) continue;
+
+    let weight = 1, negated = false, intensify = "";
+    /* 前 3 个字里有没有否定词或程度副词 */
+    const before = s.substr(Math.max(0, i - 3), Math.min(3, i));
+    for (const ng of NEGATORS) {
+      if (before.includes(ng)) { polarity *= -0.85; weight *= 0.9; negated = true; break; }
+    }
+    for (const k in INTENSIFIERS) {
+      if (before.includes(k)) { weight *= INTENSIFIERS[k]; intensify = k; break; }
+    }
+    score += polarity * weight;
+    hits.push({ word, polarity, weight, negated, intensify });
+    i += len - 1;
+  }
+
+  const norm = Math.tanh(score / 2.2);
+  const val = Math.max(0, Math.min(1, 0.5 + norm * 0.5));
+  return { score: val, label: sentimentLabel(val), hits, raw: score };
+}
+
+/* 返回 0~1 的情感分，>0.6 正面，<0.4 负面，中间中性 */
+function sentimentScore(text) {
+  return sentimentDetail(text).score;
+}
+function sentimentLabel(v) {
+  if (v >= 0.6) return "正面";
+  if (v <= 0.4) return "负面";
+  return "中性";
+}
+
+/* ============================================================
+   6. 意图识别：同义词组匹配（不要求字字相同）
+   ============================================================ */
+const INTENTS = [
+  {
+    id: "who", name: "自我介绍", hint: "回答我是谁",
+    groups: [
+      { w: 9, words: ["你是谁", "你叫什么", "你的名字", "你是什么", "介绍一下你", "你谁", "你是什么模型", "你哪来的", "你是干嘛的", "你是什么东西"] }
+    ]
+  },
+  {
+    id: "help", name: "能力介绍", hint: "列出全部能力",
+    groups: [
+      { w: 9, words: ["你能干什么", "你能做什么", "你会什么", "你会做什么", "能帮我做什么", "有什么功能", "有哪些功能", "功能介绍", "支持什么", "能干吗", "可以做什么", "都能干啥", "你都会啥"] },
+      { w: 4, words: ["帮助", "怎么用", "使用方法", "说明书", "help", "指令"] }
+    ]
+  },
+  {
+    id: "greet", name: "打招呼", hint: "打个招呼",
+    groups: [
+      { w: 6, words: ["你好", "您好", "哈喽", "hello", "hi", "在吗", "早上好", "下午好", "晚上好", "嗨", "在不在"] }
+    ]
+  },
+  {
+    id: "thanks", name: "道谢", hint: "回应感谢",
+    groups: [
+      { w: 6, words: ["谢谢", "感谢", "多谢", "辛苦了", "谢了", "thanks", "thx"] }
+    ]
+  },
+  {
+    id: "overview", name: "数据概览", hint: "看行数、列数、类型、缺失",
+    groups: [
+      { w: 6, words: ["概览", "数据概况", "整体情况", "总体情况", "基本情况", "数据全貌", "全貌", "描述性统计"] },
+      { w: 4, words: ["多少行", "几行", "多少列", "几列", "多少条", "几条记录", "多大", "长什么样", "长啥样", "结构", "字段", "列名", "数据量", "多少数据"] },
+      { w: 2, words: ["统计", "查看", "信息", "shape", "describe", "看一下"] }
+    ]
+  },
+  {
+    id: "textstat", name: "文本统计", hint: "文章有多少字、多少句",
+    groups: [
+      { w: 9, words: ["字数", "多少字", "字数统计", "文章长度", "文本长度", "多少句", "句子数", "段落数", "多少个字"] },
+      { w: 4, words: ["文章", "这篇", "文本统计", "篇幅"] }
+    ]
+  },
+  {
+    id: "dedup", name: "去重", hint: "删掉完全重复的行",
+    groups: [
+      { w: 9, words: ["去重", "删除重复", "删掉重复", "去掉重复", "重复行", "重复数据", "重复项", "duplicated", "drop_duplicates", "一模一样的"] },
+      { w: 4, words: ["重复", "冗余", "相同的行"] }
+    ]
+  },
+  {
+    id: "missing", name: "缺失值分析", hint: "哪些列缺数据、缺多少",
+    groups: [
+      { w: 9, words: ["缺失值", "空值", "缺值", "缺失情况", "补全", "填补", "哪里有缺", "没有值的", "nan"] },
+      { w: 4, words: ["缺失", "空的", "没填", "空着", "null", "n/a", "缺数据", "漏了", "空白"] }
+    ]
+  },
+  {
+    id: "outlier", name: "异常值检测", hint: "用 IQR 和 Z-score 找离谱数",
+    groups: [
+      { w: 9, words: ["异常值", "离群值", "找异常", "检测异常", "异常数据", "极端值", "outlier", "不正常的值"] },
+      { w: 4, words: ["异常", "离群", "离谱", "不合理", "脏数据", "怪怪的"] }
+    ]
+  },
+  {
+    id: "wordfreq", name: "词频统计", hint: "分词后统计高频词 TOP15",
+    groups: [
+      { w: 9, words: ["词频", "高频词", "词云", "分词统计", "关键词统计", "热词", "出现最多的词", "最常出现的词", "哪些词", "wordfreq"] },
+      { w: 4, words: ["分词", "关键词", "词语", "统计词", "tfidf", "tf-idf"] }
+    ]
+  },
+  {
+    id: "sentiment", name: "情感分析", hint: "给每条文本打 0~1 的情感分",
+    groups: [
+      { w: 9, words: ["情感分析", "情感倾向", "情绪分析", "正负面", "情感分", "sentiment", "满意度", "好评率", "情绪走向"] },
+      { w: 4, words: ["情感", "情绪", "倾向", "正面", "负面", "好评", "差评", "态度", "心情"] }
+    ]
+  },
+  {
+    id: "chart", name: "画图", hint: "按数据类型自动选图，可同时出多张",
+    groups: [
+      { w: 9, words: ["画个图", "画一张图", "画图", "可视化", "图表", "饼图", "折线图", "散点图", "柱状图", "直方图", "环形图", "出图", "画出来", "画一下"] },
+      { w: 4, words: ["趋势", "占比", "比例", "构成", "走势", "分布", "画个", "看图"] }
+    ]
+  },
+  {
+    id: "corr", name: "相关性分析", hint: "数值列两两相关系数",
+    groups: [
+      { w: 9, words: ["相关性", "相关系数", "相关性分析", "关联分析", "corr"] },
+      { w: 4, words: ["相关", "关联", "互相影响", "之间有关系"] }
+    ]
+  },
+  {
+    id: "preview", name: "看看数据", hint: "显示前 10 行",
+    groups: [
+      { w: 8, words: ["预览", "前几行", "前10行", "看看数据", "抽样", "抽几条", "数据长什么样", "head"] },
+      { w: 3, words: ["显示", "演示一下", "看一下数据"] }
+    ]
+  },
+  {
+    id: "clean", name: "一键清洗", hint: "去重+数值化+填缺失+标异常",
+    groups: [
+      { w: 9, words: ["一键清洗", "数据清洗", "清洗数据", "清理数据", "整理数据", "全流程处理", "自动清洗", "洗干净"] },
+      { w: 6, words: ["清洗", "清理", "整理", "处理一下", "修一下"] }
+    ]
+  },
+  {
+    id: "compare", name: "多表对比", hint: "对比几份数据的质量，挑出最脏的",
+    groups: [
+      { w: 9, words: ["对比", "比较", "比一比", "哪份", "哪个更", "差异", "差别", "对照", "pk", "横向比"] },
+      { w: 4, words: ["健康分", "体检报告", "质量怎么样"] }
+    ]
+  },
+  {
+    id: "merge", name: "合并数据", hint: "把勾选的几份表按行拼成一份",
+    groups: [
+      { w: 9, words: ["合并", "拼起来", "拼成一份", "合在一起", "纵向拼接", "拼到一块", "union", "concat", "append"] },
+      { w: 4, words: ["拼接", "接起来", "合起来"] }
+    ]
+  },
+  {
+    id: "export", name: "导出数据", hint: "把当前数据存成 CSV",
+    groups: [
+      { w: 9, words: ["导出", "导出数据", "下载", "保存成", "存成", "导出csv", "export", "另存为"] },
+      { w: 3, words: ["保存"] }
+    ]
+  }
+];
+
+/* 去掉客套话和标点，让「帮我统计一下」和「统计」等价 */
+const FILLERS = ["帮我", "帮忙", "请你", "请帮", "麻烦你", "麻烦", "能不能", "可不可以", "我想", "我要", "给我", "帮忙看", "一下", "请问", "可以帮我", "帮我看看"];
+function normalizeQuery(s) {
+  let t = String(s).toLowerCase();
+  t = t.replace(/[\s，。、！？；：“”"'‘’（）()【】\[\]<>《》,.!?;:~—…·\-_/\\]/g, "");
+  FILLERS.forEach(w => { t = t.split(w).join(""); });
+  return t;
+}
+
+/* 同义词组打分：取最高分；次高分够高时当第二件事一起做 */
+function recognize(text) {
+  const t = normalizeQuery(text);
+  const scored = INTENTS.map(it => {
+    let score = 0;
+    let pos = Infinity;
+    const hits = [];
+    it.groups.forEach(g => {
+      g.words.forEach(w => {
+        const k = normalizeQuery(w);
+        if (!k) return;
+        const at = t.indexOf(k);
+        if (at >= 0) {
+          score += g.w;
+          hits.push(w);
+          if (at < pos) pos = at;
+        }
+      });
+    });
+    return { intent: it, score, hits: [...new Set(hits)], pos };
+  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
+
+  if (!scored.length) return null;
+
+  const primary = scored[0];
+  const cand = scored[1];
+  /* 次高分够接近，就当成一句话里的第二件事，按顺序一起做 */
+  const second = cand && cand.score >= Math.max(4, primary.score * 0.55) ? cand : null;
+
+  /* 句子里先说的事先做："先清洗再统计词频" 不能反过来 */
+  const first = second && second.pos < primary.pos ? second : primary;
+  const next = second ? (first === primary ? second : primary) : null;
+
+  return {
+    intent: first.intent,
+    score: first.score,
+    hits: first.hits,
+    second: next ? { intent: next.intent, score: next.score, hits: next.hits } : null,
+    all: scored
+  };
+}
+
+/* ============================================================
+   7. 渲染组件
+   ============================================================ */
+
+/* 横向条形图（纯 SVG，无外部依赖） */
+function barChart(items, opts) {
+  const o = opts || {};
+  if (!items || !items.length) return "";
+  const width = 560, barH = 24, gap = 9, labelW = 96, valueW = 68;
+  const max = o.max || Math.max(...items.map(i => Math.abs(i.value))) || 1;
+  const H = items.length * (barH + gap) - gap;
+
+  let g = "";
+  items.forEach((it, idx) => {
+    const y = idx * (barH + gap);
+    const w = Math.max(3, (width - labelW - valueW) * Math.abs(it.value) / max);
+    const label = String(it.label).length > 8 ? String(it.label).slice(0, 8) + "…" : String(it.label);
+    g += "<text class='bar-label' x='0' y='" + (y + barH * 0.7) + "'>" + esc(label) + "</text>";
+    g += "<rect class='bar-rect' x='" + labelW + "' y='" + y + "' width='" + w + "' height='" + barH + "' rx='4'/>";
+    g += "<text class='bar-value' x='" + (labelW + w + 8) + "' y='" + (y + barH * 0.7) + "'>" + esc(fmt(it.value)) + "</text>";
+  });
+
+  return "<div class='chartbox'>" +
+    (o.title ? "<div class='chart-title'>" + esc(o.title) + "</div>" : "") +
+    "<svg class='barsvg' viewBox='0 0 " + width + " " + H + "' preserveAspectRatio='xMinYMin meet'>" +
+    "<defs><linearGradient id='barGrad' x1='0' y1='0' x2='1' y2='0'>" +
+    "<stop offset='0%' stop-color='#4f8cff'/><stop offset='100%' stop-color='#2ee6a8'/>" +
+    "</linearGradient></defs>" + g + "</svg></div>";
+}
+
+/* 饼图 / 环形图 */
+const PIE_COLORS = ["#4f8cff", "#2ee6a8", "#ffb454", "#ff6b6b", "#a78bfa", "#38bdf8", "#f472b6", "#facc15"];
+function pieChart(items, opts) {
+  const o = opts || {};
+  const total = items.reduce((s, i) => s + Math.abs(i.value), 0) || 1;
+  const cx = 92, cy = 92, r = 80, ir = 46;
+  let angle = -Math.PI / 2;
+  let paths = "";
+  const legend = [];
+
+  items.forEach((it, idx) => {
+    const v = Math.abs(it.value);
+    const a = v / total * Math.PI * 2;
+    if (a <= 0.0001) return;
+    const color = PIE_COLORS[idx % PIE_COLORS.length];
+
+    const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(angle + a), y2 = cy + r * Math.sin(angle + a);
+    const xi1 = cx + ir * Math.cos(angle + a), yi1 = cy + ir * Math.sin(angle + a);
+    const xi2 = cx + ir * Math.cos(angle), yi2 = cy + ir * Math.sin(angle);
+    const large = a > Math.PI ? 1 : 0;
+    const single = items.length === 1 ? 1 : 0;
+
+    if (single) {
+      /* 只有一个类别时画整环，避免 arc 退化 */
+      paths += "<circle cx='" + cx + "' cy='" + cy + "' r='" + ((r + ir) / 2) + "' fill='none' stroke='" + color + "' stroke-width='" + (r - ir) + "'/>";
+    } else {
+      paths += "<path d='M" + x1.toFixed(1) + " " + y1.toFixed(1) +
+        " A" + r + " " + r + " 0 " + large + " 1 " + x2.toFixed(1) + " " + y2.toFixed(1) +
+        " L" + xi1.toFixed(1) + " " + yi1.toFixed(1) +
+        " A" + ir + " " + ir + " 0 " + large + " 0 " + xi2.toFixed(1) + " " + yi2.toFixed(1) +
+        " Z' fill='" + color + "'/>";
+    }
+
+    legend.push({ label: it.label, value: it.value, pct: (v / total * 100).toFixed(1), color });
+    angle += a;
+  });
+
+  /* 中间显示最大占比 */
+  const top = items.slice().sort((a, b) => Math.abs(b.value) - Math.abs(a.value))[0];
+  const centerText = top
+    ? "<text x='" + cx + "' y='" + (cy - 4) + "' text-anchor='middle' class='pie-center-k'>" + esc(String(top.label).slice(0, 6)) + "</text>" +
+      "<text x='" + cx + "' y='" + (cy + 14) + "' text-anchor='middle' class='pie-center-v'>" + (Math.abs(top.value) / total * 100).toFixed(1) + "%</text>"
+    : "";
+
+  const legendHtml = legend.map(l =>
+    "<div class='pie-li'><span class='pie-dot' style='background:" + l.color + "'></span>" +
+    "<span class='pie-name'>" + esc(l.label) + "</span>" +
+    "<span class='pie-val'>" + fmt(l.value) + "</span>" +
+    "<span class='pie-pct'>" + l.pct + "%</span></div>"
+  ).join("");
+
+  return "<div class='chartbox'>" +
+    (o.title ? "<div class='chart-title'>" + esc(o.title) + "</div>" : "") +
+    "<div class='pie-wrap'>" +
+    "<svg class='piesvg' viewBox='0 0 184 184'>" + paths + centerText + "</svg>" +
+    "<div class='pie-legend'>" + legendHtml + "</div>" +
+    "</div></div>";
+}
+
+/* 折线图（适合时间序列） */
+function lineChart(points, opts) {
+  const o = opts || {};
+  if (!points || points.length < 2) return barChart(points || [], o);
+
+  const W = 560, H = 210, padL = 58, padR = 18, padT = 20, padB = 38;
+  const vals = points.map(p => p.value);
+  const max = Math.max(...vals), min = Math.min(0, ...vals);
+  const span = (max - min) || 1;
+  const x = i => padL + (W - padL - padR) * (i / (points.length - 1));
+  const y = v => H - padB - (H - padT - padB) * ((v - min) / span);
+
+  let d = "";
+  points.forEach((p, i) => { d += (i ? " L" : "M") + x(i).toFixed(1) + " " + y(p.value).toFixed(1); });
+  const area = d + " L" + x(points.length - 1).toFixed(1) + " " + (H - padB) + " L" + x(0).toFixed(1) + " " + (H - padB) + " Z";
+
+  /* 网格线 + Y 轴刻度 */
+  let grid = "";
+  for (let g = 0; g <= 3; g++) {
+    const gy = padT + (H - padT - padB) * (g / 3);
+    const gv = max - span * (g / 3);
+    grid += "<line x1='" + padL + "' y1='" + gy.toFixed(1) + "' x2='" + (W - padR) + "' y2='" + gy.toFixed(1) + "' class='grid-line'/>";
+    grid += "<text x='" + (padL - 8) + "' y='" + (gy + 3.5).toFixed(1) + "' text-anchor='end' class='axis-label'>" + fmt(Math.round(gv)) + "</text>";
+  }
+
+  /* X 轴标签：点多时抽稀 */
+  const step = Math.ceil(points.length / 6);
+  let xLabels = "";
+  points.forEach((p, i) => {
+    if (i % step !== 0 && i !== points.length - 1) return;
+    xLabels += "<text x='" + x(i).toFixed(1) + "' y='" + (H - padB + 18) + "' text-anchor='middle' class='axis-label'>" + esc(p.label) + "</text>";
+  });
+
+  /* 数据点 */
+  let dots = "";
+  points.forEach((p, i) => {
+    dots += "<circle cx='" + x(i).toFixed(1) + "' cy='" + y(p.value).toFixed(1) + "' r='3' class='line-dot'/>";
+  });
+
+  return "<div class='chartbox'>" +
+    (o.title ? "<div class='chart-title'>" + esc(o.title) + "</div>" : "") +
+    "<svg class='barsvg' viewBox='0 0 " + W + " " + H + "'>" +
+    "<defs><linearGradient id='lineFill' x1='0' y1='0' x2='0' y2='1'>" +
+    "<stop offset='0%' stop-color='#4f8cff' stop-opacity='.35'/>" +
+    "<stop offset='100%' stop-color='#4f8cff' stop-opacity='0'/></linearGradient></defs>" +
+    grid +
+    "<path d='" + area + "' fill='url(#lineFill)'/>" +
+    "<path d='" + d + "' fill='none' stroke='#4f8cff' stroke-width='2.2' stroke-linejoin='round'/>" +
+    dots + xLabels +
+    "</svg></div>";
+}
+
+/* 散点图（看两个连续变量的关系） */
+function scatterChart(points, opts) {
+  const o = opts || {};
+  if (!points || points.length < 3) return "";
+
+  const W = 560, H = 240, padL = 58, padR = 18, padT = 18, padB = 40;
+  const xs = points.map(p => p.x), ys = points.map(p => p.y);
+  const xmin = Math.min(...xs), xmax = Math.max(...xs);
+  const ymin = Math.min(...ys), ymax = Math.max(...ys);
+  const xspan = (xmax - xmin) || 1, yspan = (ymax - ymin) || 1;
+  const px = v => padL + (W - padL - padR) * ((v - xmin) / xspan);
+  const py = v => H - padB - (H - padT - padB) * ((v - ymin) / yspan);
+
+  let grid = "";
+  for (let g = 0; g <= 3; g++) {
+    const gy = padT + (H - padT - padB) * (g / 3);
+    const gv = ymax - yspan * (g / 3);
+    grid += "<line x1='" + padL + "' y1='" + gy.toFixed(1) + "' x2='" + (W - padR) + "' y2='" + gy.toFixed(1) + "' class='grid-line'/>";
+    grid += "<text x='" + (padL - 8) + "' y='" + (gy + 3.5).toFixed(1) + "' text-anchor='end' class='axis-label'>" + fmt(Math.round(gv)) + "</text>";
+  }
+  for (let g = 0; g <= 3; g++) {
+    const gx = padL + (W - padL - padR) * (g / 3);
+    const gv = xmin + xspan * (g / 3);
+    grid += "<text x='" + gx.toFixed(1) + "' y='" + (H - padB + 18) + "' text-anchor='middle' class='axis-label'>" + fmt(Math.round(gv)) + "</text>";
+  }
+
+  const dots = points.map(p =>
+    "<circle cx='" + px(p.x).toFixed(1) + "' cy='" + py(p.y).toFixed(1) + "' r='2.6' class='scatter-dot'/>"
+  ).join("");
+
+  return "<div class='chartbox'>" +
+    (o.title ? "<div class='chart-title'>" + esc(o.title) + "</div>" : "") +
+    "<svg class='barsvg' viewBox='0 0 " + W + " " + H + "'>" + grid + dots +
+    "<text x='" + (W / 2) + "' y='" + (H - 4) + "' text-anchor='middle' class='axis-title'>" + esc(o.xLabel || "X") + "</text>" +
+    "<text x='12' y='" + (H / 2) + "' text-anchor='middle' class='axis-title' transform='rotate(-90 12 " + (H / 2) + ")'>" + esc(o.yLabel || "Y") + "</text>" +
+    "</svg></div>";
+}
+
+/* 数值列分桶成直方图 */
+function histogram(nums, bins) {
+  const vals = nums.filter(v => Number.isFinite(v));
+  if (!vals.length) return [];
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const step = (max - min) / bins || 1;
+  const buckets = new Array(bins).fill(0);
+  vals.forEach(v => {
+    let i = Math.floor((v - min) / step);
+    if (i >= bins) i = bins - 1;
+    if (i < 0) i = 0;
+    buckets[i]++;
+  });
+  return buckets.map((c, i) => ({
+    label: fmt(Math.round(min + i * step)) + "~" + fmt(Math.round(min + (i + 1) * step)),
+    value: c
+  }));
+}
+
+/* 按图表描述对象渲染成盒子 */
+function renderChartBox(c) {
+  if (!c) return "";
+  if (c.type === "pie") return pieChart(c.items || [], { title: c.title });
+  if (c.type === "line") return lineChart(c.points || [], { title: c.title });
+  if (c.type === "scatter") return scatterChart(c.points || [], { title: c.title, xLabel: c.xLabel, yLabel: c.yLabel });
+  return barChart(c.items || [], { title: c.title });
+}
+
+/* 智能选图：根据字段类型自动决定该画什么，一次最多给三张 */
+function autoCharts(ds, want) {
+  const p = profile(ds);
+  const numCols = p.filter(c => c.type === "数值" && c.nums.length > 2);
+  const dateCol = p.find(c => c.type === "日期");
+  const charts = [];
+
+  /* 主指标：优先金额 / 销售额 / 价 */
+  const mainNum = numCols.find(c => /金额|销售额|流水|gmv|revenue|amount/i.test(c.name))
+    || numCols.find(c => /价|额|人数|量/.test(c.name))
+    || numCols[0];
+
+  const wantPie = want === "pie" || (Array.isArray(want) && want.includes("pie"));
+  const wantLine = want === "line" || (Array.isArray(want) && want.includes("line"));
+  const wantScatter = want === "scatter" || (Array.isArray(want) && want.includes("scatter"));
+  const wantBar = want === "bar" || (Array.isArray(want) && want.includes("bar"));
+  const auto = !want;
+
+  /* 1) 折线：有日期列 + 数值列，按月聚合 */
+  if ((auto || wantLine) && dateCol && numCols.length) {
+    const target = mainNum;
+    const agg = new Map();
+    ds.rows.forEach(r => {
+      const dt = new Date(String(r[dateCol.index]).replace(/\//g, "-"));
+      const v = toNum(r[target.index]);
+      if (Number.isNaN(dt.getTime()) || !Number.isFinite(v)) return;
+      const key = dt.getFullYear() + "-" + pad2(dt.getMonth() + 1);
+      agg.set(key, (agg.get(key) || 0) + v);
+    });
+    const points = [...agg.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1)
+      .map(([label, value]) => ({ label: label.slice(2), value }));
+    if (points.length >= 3) {
+      charts.push({ type: "line", title: target.name + " 按月变化趋势", points });
+    }
+  }
+
+  /* 2) 饼图：类别列 + 数值列，类别取前 6，其余归「其他」 */
+  const catCol = p.find(c => c.type === "文本" && c.uniq >= 2 && c.uniq <= 12 && !/id|编号/i.test(c.name));
+  if ((auto || wantPie) && catCol && numCols.length) {
+    const target = mainNum;
+    const agg = new Map();
+    ds.rows.forEach(r => {
+      const k = isMissing(r[catCol.index]) ? "(空)" : String(r[catCol.index]);
+      const v = toNum(r[target.index]);
+      if (!Number.isFinite(v)) return;
+      agg.set(k, (agg.get(k) || 0) + v);
+    });
+    let items = [...agg.entries()].map(([label, value]) => ({ label, value }))
+      .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    if (items.length > 6) {
+      const rest = items.slice(6).reduce((s, x) => s + x.value, 0);
+      items = items.slice(0, 6).concat([{ label: "其他", value: rest }]);
+    }
+    if (items.length >= 2) {
+      charts.push({ type: "pie", title: catCol.name + " 占比（按 " + target.name + "）", items });
+    }
+  }
+
+  /* 3) 直方图：主数值列的分布 */
+  if ((auto || wantBar) && mainNum) {
+    charts.push({ type: "bar", title: mainNum.name + " 分布直方图", items: histogram(mainNum.nums, 8) });
+  }
+
+  /* 4) 散点：两个数值列的关系 */
+  if ((auto || wantScatter) && numCols.length >= 2) {
+    const a = numCols[0], b = numCols[1];
+    const pts = [];
+    for (const r of ds.rows) {
+      const x = toNum(r[a.index]), y = toNum(r[b.index]);
+      if (Number.isFinite(x) && Number.isFinite(y)) pts.push({ x, y });
+      if (pts.length >= 300) break;
+    }
+    if (pts.length >= 8) {
+      charts.push({ type: "scatter", title: a.name + " 与 " + b.name + " 的关系", points: pts, xLabel: a.name, yLabel: b.name });
+    }
+  }
+
+  /* 用户点名要某种图时只给那一种；自动模式最多三张 */
+  return auto ? charts.slice(0, 3) : charts;
+}
+
+/* 表格渲染 */
+function renderTable(columns, rows, opts) {
+  const o = opts || {};
+  const limit = o.limit || 10;
+  const show = rows.slice(0, limit);
+  let h = "<div class='tablewrap'><table><thead><tr>";
+  columns.forEach(c => { h += "<th>" + esc(c) + "</th>"; });
+  h += "</tr></thead><tbody>";
+  show.forEach(r => {
+    h += "<tr>";
+    columns.forEach((c, i) => {
+      const v = r[i];
+      let cls = "";
+      if (isMissing(v)) cls = "miss";
+      else if (Number.isFinite(toNum(v)) && String(v).trim() !== "") cls = "num";
+      h += "<td class='" + cls + "' title='" + esc(v) + "'>" + esc(isMissing(v) ? "(空)" : v) + "</td>";
+    });
+    h += "</tr>";
+  });
+  h += "</tbody></table></div>";
+  if (rows.length > limit) {
+    h += "<div class='note'>仅显示前 " + limit + " 行，共 " + fmt(rows.length) + " 行。</div>";
+  }
+  return h;
+}
+
+/* 代码块：等宽显示 + 极简高亮（注释、字符串、关键字） */
+function renderCode(code) {
+  const highlighted = esc(code)
+    .replace(/(#[^\n]*)/g, "<span class='cm'>$1</span>")
+    .replace(/('[^']*'|\"[^\"]*\")/g, "<span class='st'>$1</span>")
+    .replace(/\b(df|pd|plt|np|px|go|st)\b/g, "<span class='fn'>$1</span>");
+  return "<details class='codefold'><summary>对应的 pandas 代码（点开看）</summary><pre>" + highlighted + "</pre></details>";
+}
+
+/* ============================================================
+   8. 渲染整条回答
+   ============================================================ */
+function renderAnswer(a) {
+  let h = "";
+
+  h += "<div class='ans-title'><span class='bar'></span>" + esc(a.title) + "</div>";
+
+  /* 意图识别过程透明化：让老师看到关键词匹配是怎么发生的 */
+  if (a.intent) {
+    const kws = a.intent.hits.map(k => "<code>" + esc(k) + "</code>").join(" ");
+    h += "<div class='ans-sub'>识别意图 <code>" + esc(a.intent.name) + "</code>　匹配关键词 " + kws +
+      "　得分 " + a.intent.score + "</div>";
+  }
+
+  if (a.kpis && a.kpis.length) {
+    h += "<div class='kpis'>";
+    a.kpis.forEach(k => {
+      h += "<div class='kpi'><div class='k'>" + esc(k.label) + "</div><div class='v " + (k.tone || "") + "'>" + esc(k.value) + "</div></div>";
+    });
+    h += "</div>";
+  }
+
+  if (a.html) h += "<div class='prose'>" + a.html + "</div>";
+  if (a.table) h += renderTable(a.table.columns, a.table.rows, { limit: a.table.limit || 10 });
+
+  /* 兼容单图 chart 和多图 charts 两种写法 */
+  const chartList = a.charts && a.charts.length
+    ? a.charts
+    : (a.chart ? [{ type: "bar", title: a.chart.title, items: a.chart.items }] : []);
+  if (chartList.length) {
+    h += "<div class='chart-deck" + (chartList.length === 1 ? " single" : "") + "'>";
+    chartList.forEach(c => { h += renderChartBox(c); });
+    h += "</div>";
+  }
+  if (a.note) h += "<div class='note'>" + a.note + "</div>";
+  if (a.code) h += renderCode(a.code);
+
+  return h;
+}
+
+/* ============================================================
+   9. 各意图的处理函数
+   每个返回 { title, intent, kpis?, html?, table?, chart?, note?, code? }
+   ============================================================ */
+
+/* 9.1 数据概览 */
+function hOverview(ds) {
+  const p = profile(ds);
+  const rowsOut = p.map(c => [c.name, c.type, String(ds.rows.length - c.miss), pct(c.miss, ds.rows.length), String(c.uniq)]);
+  const totalMiss = p.reduce((s, c) => s + c.miss, 0);
+
+  return {
+    title: "数据概览",
+    kpis: [
+      { label: "行数", value: fmt(ds.rows.length), tone: "acc" },
+      { label: "列数", value: fmt(ds.columns.length) },
+      { label: "数值列", value: String(p.filter(c => c.type === "数值").length) },
+      { label: "缺失单元格", value: fmt(totalMiss), tone: totalMiss ? "warn" : "good" }
+    ],
+    html: "<p>这张表 <b>" + ds.rows.length + " 行 × " + ds.columns.length + " 列</b>，其中 " +
+      "<span class='hl'>" + totalMiss + "</span> 个单元格是缺失的，" +
+      "数值列 " + p.filter(c => c.type === "数值").length + " 个、文本列 " + p.filter(c => c.type === "文本").length + " 个、" +
+      "日期列 " + p.filter(c => c.type === "日期").length + " 个。</p>" +
+      "<p>类型是按「列里 90% 以上的值能不能转成数字 / 日期」推断出来的，不是读文件时自带的——CSV 没有类型，这一步必须自己判。</p>",
+    table: { columns: ["字段", "推断类型", "非空条数", "缺失率", "唯一值"], rows: rowsOut, limit: 12 },
+    note: "下一步通常看缺失值分布（「缺失值」）或直接找异常（「异常值」）。",
+    code: "df = pd.read_csv('" + ds.name + "')\n" +
+      "print(df.shape)          # 行列数\n" +
+      "print(df.dtypes)         # 每列类型\n" +
+      "print(df.isna().sum())   # 每列缺失条数\n" +
+      "print(df.nunique())      # 每列唯一值个数"
+  };
+}
+
+/* 9.2 文本统计（针对纯文本数据集） */
+function hTextStat(ds) {
+  const tc = textColumn(ds);
+  if (!tc) return noTextColumn(ds);
+  const text = ds.rows.map(r => String(r[tc.index] || "")).join("\n");
+  const chars = text.replace(/\s/g, "").length;
+  const sentences = text.split(/[。！？!?\n]+/).filter(s => s.trim().length > 0);
+  const paragraphs = text.split(/\n+/).filter(s => s.trim().length > 0);
+  const tokens = tokenize(text);
+
+  return {
+    title: "文本统计",
+    kpis: [
+      { label: "字符数", value: fmt(chars), tone: "acc" },
+      { label: "句子数", value: fmt(sentences.length) },
+      { label: "段落数", value: fmt(paragraphs.length) },
+      { label: "平均句长", value: (chars / Math.max(1, sentences.length)).toFixed(1) + " 字" }
+    ],
+    html: "<p>文本取的是 <b>" + esc(tc.name) + "</b> 这一列。字数统计去掉了空格和换行，" +
+      "按中文标点和换行切句。</p>" +
+      "<p>另外分出了 " + fmt(tokens.length) + " 个词（原始切分，未去停用词）。想看哪些词出现最多，问「词频统计」。</p>",
+    code: "text = df['" + tc.name + "'].astype(str).str.cat(sep='\\n')\n" +
+      "chars = len(text.replace(' ', '').replace('\\n', ''))\n" +
+      "sentences = [s for s in re.split(r'[。！？!?\\n]+', text) if s.strip()]\n" +
+      "print('字数', chars, '句数', len(sentences))"
+  };
+}
+
+/* 9.3 去重 */
+function hDedup(ds) {
+  const seen = new Map();
+  let dupCount = 0;
+  const dupRows = [];
+  ds.rows.forEach((r, i) => {
+    const key = r.map(v => String(v).trim()).join("\u0001");
+    if (seen.has(key)) {
+      dupCount++;
+      if (dupRows.length < 6) dupRows.push([...r, String(seen.get(key) + 1)]);
+    } else {
+      seen.set(key, i);
+    }
+  });
+
+  /* 顺便检查主键列（名字里带 ID 的列）有没有重复 */
+  let pkName = null, pkDup = 0;
+  const pkIdx = ds.columns.findIndex(c => /id|号|编号/i.test(c));
+  if (pkIdx >= 0) {
+    pkName = ds.columns[pkIdx];
+    const m = new Map();
+    ds.rows.forEach(r => { const v = String(r[pkIdx]).trim(); m.set(v, (m.get(v) || 0) + 1); });
+    for (const v of m.values()) if (v > 1) pkDup += v - 1;
+  }
+
+  const after = ds.rows.length - dupCount;
+  const html = "<p>逐行比对全部字段，找到 <span class='hl'>" + dupCount + " 条完全重复的行</span>。" +
+    (pkName ? "另外，作为主键的 <b>" + esc(pkName) + "</b> 列有 <span class='bad'>" + pkDup + " 个重复值</span>——" +
+      "这类重复更危险，因为两行的其他字段不一样，按整行去重删不掉。" : "") + "</p>" +
+    "<p>去重后剩 <b>" + after + " 行</b>，删掉了 " + pct(dupCount, ds.rows.length) + "。注意 <code>drop_duplicates</code> 默认保留第一次出现的那条，" +
+    "如果按时间排序后去重，保留的就是最新记录。</p>";
+
+  return {
+    title: "去重",
+    kpis: [
+      { label: "原始行数", value: fmt(ds.rows.length) },
+      { label: "完全重复", value: fmt(dupCount), tone: dupCount ? "warn" : "good" },
+      { label: "去重后", value: fmt(after), tone: "acc" },
+      { label: "主键重复", value: pkName ? fmt(pkDup) : "无主键", tone: pkDup ? "bad" : "" }
+    ],
+    html: html,
+    table: dupCount ? { columns: ds.columns.concat(["首次出现在第"]), rows: dupRows, limit: 6 } : null,
+    note: "去重只能删掉「整行一模一样」的记录。主键冲突要靠业务规则处理，比如按时间取最新一条。",
+    code: "# 完全重复的行\ndup = df.duplicated().sum()\nprint('重复行', dup, '占比', round(dup / len(df) * 100, 2), '%')\n\n" +
+      "df_clean = df.drop_duplicates()\n\n" +
+      "# 主键重复：按时间排序后保留最新\ndf_clean = (df.sort_values('下单日期')\n" +
+      "              .drop_duplicates(subset='" + (pkName || "订单号") + "', keep='last'))"
+  };
+}
+
+/* 9.4 缺失值 */
+function hMissing(ds) {
+  const p = profile(ds);
+  const out = p.map(c => [c.name, c.type, String(c.miss), pct(c.miss, ds.rows.length)]).sort((a, b) => parseFloat(b[3]) - parseFloat(a[3]));
+  const worst = p.slice().sort((a, b) => b.missRate - a.missRate)[0];
+
+  let advice = "";
+  if (worst && worst.missRate > 0.35) {
+    advice = "<p>缺失最严重的是 <b>" + esc(worst.name) + "</b>，缺了 " + pct(worst.miss, ds.rows.length) +
+      "。超过三成的列一般不建议硬填——要么查上游为什么没采到，要么在分析时直接排除，硬填会把噪声当成事实。</p>";
+  } else {
+    advice = "<p>缺失率都不算高，可以按列决定策略：数值列用中位数填（比均值抗离群），类别列用「未知」单独成一类。</p>";
+  }
+
+  return {
+    title: "缺失值分析",
+    kpis: [
+      { label: "缺失单元格", value: fmt(p.reduce((s, c) => s + c.miss, 0)), tone: "warn" },
+      { label: "有缺失的列", value: fmt(p.filter(c => c.miss > 0).length) },
+      { label: "最严重列", value: worst && worst.miss ? worst.name : "无", tone: worst && worst.missRate > 0.35 ? "bad" : "" },
+      { label: "整体完整度", value: (100 - p.reduce((s, c) => s + c.miss, 0) / (ds.rows.length * ds.columns.length) * 100).toFixed(1) + "%", tone: "good" }
+    ],
+    html: "<p>空字符串、<code>N/A</code>、<code>null</code>、<code>无</code> 这几种写法都按缺失算——" +
+      "如果只用 <code>isna()</code>，字符串形式的 <code>N/A</code> 会被当成正常值混进去。</p>" + advice,
+    table: { columns: ["字段", "类型", "缺失条数", "缺失率"], rows: out, limit: 12 },
+    code: "# 把各种伪缺失统一成真正的 NaN\n" +
+      "df = df.replace(['N/A', 'null', '无', '未知', ''], pd.NA)\n\n" +
+      "print(df.isna().sum())        # 每列缺多少\n" +
+      "print(df.isna().mean())       # 每列缺失率\n\n" +
+      "# 数值列用中位数填，类别列填「未知」\n" +
+      "for col in df.select_dtypes('number'):\n" +
+      "    df[col] = df[col].fillna(df[col].median())\n" +
+      "for col in df.select_dtypes('object'):\n" +
+      "    df[col] = df[col].fillna('未知')"
+  };
+}
+
+/* 9.5 异常值：IQR + Z-score 双路 */
+function hOutlier(ds) {
+  const p = profile(ds).filter(c => c.type === "数值" && c.nums.length > 3);
+  if (!p.length) {
+    return { title: "异常值检测", html: "<p>这张表里没有可用的数值列，没法算异常值。换个数据集试试。</p>" };
+  }
+
+  const rowsOut = [];
+  p.forEach(c => {
+    const sorted = c.nums.slice().sort((a, b) => a - b);
+    const q1 = quantile(sorted, 0.25), q3 = quantile(sorted, 0.75);
+    const iqr = q3 - q1;
+    const low = q1 - 1.5 * iqr, high = q3 + 1.5 * iqr;
+    const iqrOut = c.nums.filter(v => v < low || v > high).length;
+
+    const mean = c.nums.reduce((a, b) => a + b, 0) / c.nums.length;
+    const sd = Math.sqrt(c.nums.reduce((a, b) => a + (b - mean) ** 2, 0) / c.nums.length) || 1;
+    const zOut = c.nums.filter(v => Math.abs((v - mean) / sd) > 3).length;
+
+    rowsOut.push([c.name, fmt(q1), fmt(q3), fmt(low), fmt(high), String(iqrOut), String(zOut), fmt(Math.max(...c.nums))]);
+  });
+
+  const total = rowsOut.reduce((s, r) => s + Number(r[5]), 0);
+  const worstName = rowsOut.length ? rowsOut.map(r => [r[0], Number(r[5])]).sort((a, b) => b[1] - a[1])[0][0] : "-";
+
+  return {
+    title: "异常值检测",
+    kpis: [
+      { label: "数值列", value: String(p.length) },
+      { label: "IQR 判定异常", value: fmt(total), tone: total ? "warn" : "good" },
+      { label: "异常最多", value: worstName },
+      { label: "检测方法", value: "IQR + Z", tone: "" }
+    ],
+    html: "<p>两种方法交叉验证：<b>IQR</b> 用四分位距划边界（Q1−1.5IQR ~ Q3+1.5IQR），对偏态分布更稳；" +
+      "<b>Z-score</b> 看偏离均值超过 3 个标准差的点，对正态分布敏感。</p>" +
+      "<p>两者数量差得多，说明数据是<b>偏态</b>的——这正是只用均值判断会出错的原因。找到异常点不代表要删，" +
+      "先判断它是录入错误还是真实的极端业务（比如真的有一笔 12800 的大单）。</p>",
+    table: { columns: ["字段", "Q1", "Q3", "下界", "上界", "IQR异常数", "Z>3 个数", "最大值"], rows: rowsOut, limit: 10 },
+    note: "处理异常一般三个方向：删除、截尾（把超界的拉回边界）、单独标记成一列异常标志位。",
+    code: "for col in df.select_dtypes('number'):\n" +
+      "    q1, q3 = df[col].quantile([0.25, 0.75])\n" +
+      "    iqr = q3 - q1\n" +
+      "    low, high = q1 - 1.5 * iqr, q3 + 1.5 * iqr\n" +
+      "    out = df[(df[col] < low) | (df[col] > high)]\n" +
+      "    print(col, '异常', len(out), '界限', round(low, 2), round(high, 2))\n\n" +
+      "# Z-score 版本\n" +
+      "z = (df[col] - df[col].mean()) / df[col].std()\n" +
+      "print('Z>3:', (z.abs() > 3).sum())"
+  };
+}
+
+/* 9.6 词频统计 */
+function hWordFreq(ds) {
+  const tc = textColumn(ds);
+  if (!tc) return noTextColumn(ds);
+
+  /* 文本太短时，词频没有分析价值，直接引导换数据集 */
+  const avgLen = avgTextLen(ds, tc);
+  if (avgLen < 8 && ds.kind !== "text") return shortTextHint(ds, tc, avgLen, "词频统计");
+
+  const text = ds.rows.map(r => String(r[tc.index] || "")).join("\n");
+  const wf = wordFreq(text, 15);
+
+  return {
+    title: "词频统计",
+    kpis: [
+      { label: "原始词数", value: fmt(wf.totalTokens) },
+      { label: "去停用词后", value: fmt(wf.validTokens), tone: "acc" },
+      { label: "不同词", value: fmt(wf.unique) },
+      { label: "文本列", value: tc.name }
+    ],
+    html: "<p>分的是 <b>" + esc(tc.name) + "</b> 这一列。流程是：先只保留汉字、字母、数字（标点会把「的，」这种混进词频）→ " +
+      "分词 → 去掉停用词和单字 → 统计。</p>" +
+      "<p>出现最多的三个词是 <span class='ok'>" + wf.list.slice(0, 3).map(w => "「" + esc(w.label) + "」" + w.value + " 次").join("、") + "</span>，" +
+      "基本能看出这批文本在讲什么。</p>",
+    chart: { items: wf.list, title: "高频词 TOP15（次数）" },
+    note: "只数次数会被长文本带偏，更严谨的做法是 TF-IDF：把「在很多文档里都出现」的词的权重压下去。",
+    code: "import jieba\nfrom collections import Counter\n\n" +
+      "text = df['" + tc.name + "'].astype(str).str.cat(sep=' ')\n" +
+      "text = re.sub(r'[^\\u4e00-\\u9fa5a-zA-Z0-9]', ' ', text)   # 只留有效字符\n" +
+      "words = [w for w in jieba.lcut(text) if w.strip() and w not in stopwords and len(w) > 1]\n\n" +
+      "for w, n in Counter(words).most_common(15):\n" +
+      "    print(w, n)"
+  };
+}
+
+/* 9.7 情感分析 */
+/* 9.7 情感分析：面板和对话共用同一套打分逻辑 */
+function analyzeSentiText(raw) {
+  const lines = raw.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  if (!lines.length) {
+    return { title: "情感分析", html: "<p>输入框是空的，先粘一段文本进来再分析。</p>" };
+  }
+  const items = lines.map(t => {
+    const d = sentimentDetail(t);
+    d.text = t;
+    return d;
+  });
+
+  /* ---- 单条：给一份详细的判读 ---- */
+  if (items.length === 1) {
+    const d = items[0];
+    const cls = d.label === "正面" ? "pos" : d.label === "负面" ? "neg" : "neu";
+    const tone = cls === "pos" ? "good" : cls === "neg" ? "bad" : "warn";
+
+    const tags = d.hits.length
+      ? d.hits.map(h =>
+        "<span class='senti-tag " + (h.polarity > 0 ? "p" : "n") + "'>" + esc(h.word) +
+        (h.negated ? " ⁻" : "") + (h.intensify ? " ↑" : "") + "</span>").join("")
+      : "<span class='senti-tag m'>没有命中任何情感词</span>";
+
+    const posHit = d.hits.filter(h => h.polarity > 0).length;
+    const negWordHit = d.hits.filter(h => h.polarity < 0).length;
+    const negHit = d.hits.filter(h => h.negated).length;
+    const intHit = d.hits.filter(h => h.intensify).length;
+
+    let explain = "正向词 " + posHit + " 个、负向词 " + negWordHit + " 个";
+    if (negHit) explain += "；其中 " + negHit + " 处前面有否定词，极性已翻转并按 0.85 折算";
+    if (intHit) explain += "；另有 " + intHit + " 处程度副词，权重已按倍数调整";
+    if (!d.hits.length) explain = "这句话里一个情感词都没匹配到，没有证据时只能给 0.5（中性），不硬猜";
+
+    return {
+      title: "情感分析",
+      kpis: [
+        { label: "情感分", value: d.score.toFixed(3), tone: tone },
+        { label: "判定", value: d.label, tone: tone },
+        { label: "命中情感词", value: String(d.hits.length) },
+        { label: "原始得分", value: d.raw.toFixed(2) }
+      ],
+      html: "<div class='senti-big'><div class='senti-score-num " + cls + "'>" + d.score.toFixed(2) +
+        "</div><div class='senti-badge " + cls + "'>" + d.label + "</div></div>" +
+        "<div class='senti-bar'><i style='width:" + Math.round(d.score * 100) + "%'></i></div>" +
+        "<div class='senti-tags'>" + tags + "</div>" +
+        "<div class='senti-explain'>" + esc(explain) + "。标签后面的 ⁻ 表示被否定词翻转，↑ 表示被程度副词加重。</div>",
+      note: "判定线：≥0.60 正面，≤0.40 负面，中间算中性。",
+      code: "from snownlp import SnowNLP\n" +
+        "print(SnowNLP('" + d.text.slice(0, 24) + "').sentiments)   # 0~1 的情感分"
+    };
+  }
+
+  /* ---- 多条：逐条打分并汇总 ---- */
+  const pos = items.filter(x => x.score >= 0.6).length;
+  const neg = items.filter(x => x.score <= 0.4).length;
+  const neu = items.length - pos - neg;
+  const avg = items.reduce((s, x) => s + x.score, 0) / items.length;
+
+  return {
+    title: "情感分析（" + items.length + " 条）",
+    kpis: [
+      { label: "正面", value: String(pos), tone: "good" },
+      { label: "中性", value: String(neu) },
+      { label: "负面", value: String(neg), tone: "bad" },
+      { label: "平均分", value: avg.toFixed(3), tone: "acc" }
+    ],
+    html: "<p>按换行切成 <b>" + items.length + " 条</b>，每条单独打分。整体平均 " + avg.toFixed(3) + "，" +
+      (avg >= 0.55 ? "偏正面" : avg <= 0.45 ? "偏负面" : "接近中性") + "。</p>" +
+      "<p>负面最多的一条是：「" + esc(items.slice().sort((a, b) => a.score - b.score)[0].text.slice(0, 40)) + "」</p>",
+    table: {
+      columns: ["原文", "情感分", "判定"],
+      rows: items.map(x => [x.text.length > 34 ? x.text.slice(0, 34) + "…" : x.text, x.score.toFixed(3), x.label]),
+      limit: 20
+    },
+    note: "一次粘多条时，每条一行——这比逐条粘贴快得多。",
+    code: "texts = [line.strip() for line in 文本.split('\\n') if line.strip()]\n" +
+      "scores = [SnowNLP(t).sentiments for t in texts]\n" +
+      "print('正面', sum(s >= 0.6 for s in scores), '负面', sum(s <= 0.4 for s in scores))"
+  };
+}
+
+function hSentiment(ds) {
+  /* 右侧情感面板里已经粘了文本，就优先分析那段 */
+  const typedEl = document.getElementById("sentiInput");
+  const typed = typedEl ? typedEl.value.trim() : "";
+  if (typed) {
+    const res = analyzeSentiText(typed);
+    res.note = "这次分析的是右侧「情感分析」输入框里的文本。把输入框清空再问，就会改为批量分析当前数据集的文本列。";
+    return res;
+  }
+
+  const tc = textColumn(ds);
+  if (!tc) return noTextColumn(ds);
+
+  const avgLen = avgTextLen(ds, tc);
+  if (avgLen < 10 && ds.kind !== "text") return shortTextHint(ds, tc, avgLen, "情感分析");
+
+  const scored = ds.rows.map(r => {
+    const txt = String(r[tc.index] || "");
+    return { text: txt, score: sentimentScore(txt) };
+  }).filter(x => x.text.trim().length > 0);
+
+  const pos = scored.filter(x => x.score >= 0.6).length;
+  const neu = scored.filter(x => x.score > 0.4 && x.score < 0.6).length;
+  const neg = scored.filter(x => x.score <= 0.4).length;
+  const avg = scored.reduce((s, x) => s + x.score, 0) / Math.max(1, scored.length);
+
+  /* 如果表里有评分列，做一次人工标注对照 */
+  let agreeLine = "", agreeRate = null;
+  const scoreIdx = ds.columns.findIndex(c => /评分|星级|分数|rating/i.test(c));
+  if (scoreIdx >= 0) {
+    let match = 0, total = 0;
+    ds.rows.forEach(r => {
+      const s = toNum(r[scoreIdx]);
+      if (!Number.isFinite(s)) return;
+      const pred = sentimentLabel(sentimentScore(String(r[tc.index] || "")));
+      const truth = s >= 4 ? "正面" : (s <= 2 ? "负面" : "中性");
+      total++;
+      if (pred === truth) match++;
+    });
+    if (total) {
+      agreeRate = match / total;
+      agreeLine = "<p>拿表里的 <b>评分</b> 当人工标注对照：评分 ≥4 视为正面、≤2 视为负面、3 为中性，" +
+        "词典法的判定与评分一致的有 <span class='ok'>" + pct(match, total) + "</span>（" + match + "/" + total + " 条）。" +
+        "不一致的主要是带否定和转折的句子，比如「不算贵，但是真的不好用」——词典法容易只看「不贵」就给正面。</p>";
+    }
+  }
+
+  const samples = scored.slice().sort((a, b) => a.score - b.score).slice(0, 3)
+    .concat(scored.slice().sort((a, b) => b.score - a.score).slice(0, 3));
+
+  return {
+    title: "情感分析",
+    kpis: [
+      { label: "正面", value: fmt(pos), tone: "good" },
+      { label: "中性", value: fmt(neu) },
+      { label: "负面", value: fmt(neg), tone: "bad" },
+      { label: "平均分", value: avg.toFixed(3), tone: "acc" }
+    ],
+    html: "<p>给 " + fmt(scored.length) + " 条文本各打了一个 0~1 的分：<b>≥0.6 正面，≤0.4 负面，中间算中性</b>。" +
+      "方法是情感词典 + 否定词翻转 + 程度副词加权，纯规则、不联网。</p>" +
+      "<p>整体偏" + (avg >= 0.55 ? "<span class='ok'>正面</span>" : avg <= 0.45 ? "<span class='bad'>负面</span>" : "中性") +
+      "，平均分 " + avg.toFixed(3) + "。</p>" + agreeLine,
+    chart: {
+      items: [{ label: "正面", value: pos }, { label: "中性", value: neu }, { label: "负面", value: neg }],
+      title: "情感三档分布（条）"
+    },
+    table: {
+      columns: ["评价文本", "情感分", "判定"],
+      rows: samples.map(x => [x.text.length > 30 ? x.text.slice(0, 30) + "…" : x.text, x.score.toFixed(3), sentimentLabel(x.score)]),
+      limit: 6
+    },
+    note: "词典法的天花板就在否定和反讽上。要更准，要么换 SnowNLP / 预训练模型，要么把易错句整理成规则补进去。",
+    code: "from snownlp import SnowNLP\n\n" +
+      "df['情感分'] = df['" + tc.name + "'].astype(str).apply(lambda t: SnowNLP(t).sentiments)\n" +
+      "df['判定'] = pd.cut(df['情感分'], [0, 0.4, 0.6, 1], labels=['负面', '中性', '正面'])\n\n" +
+      "print(df['判定'].value_counts())\n" +
+      "print('平均分', df['情感分'].mean().round(3))"
+  };
+}
+
+/* 9.8 智能画图：不固定柱状图，按字段类型自己挑图，能同时给三张 */
+function hChart(ds, rawText) {
+  const p = profile(ds);
+  const numCols = p.filter(c => c.type === "数值" && c.nums.length > 2);
+  const t = String(rawText || "").toLowerCase();
+
+  /* 用户点名要哪种图，就只画那种 */
+  let want = null;
+  if (/饼图|环形|占比|比例|构成/.test(t)) want = "pie";
+  else if (/折线|趋势|走势|随时间|变化/.test(t)) want = "line";
+  else if (/散点|关系|相关图/.test(t)) want = "scatter";
+  else if (/柱状|条形|直方/.test(t)) want = "bar";
+
+  const charts = autoCharts(ds, want);
+
+  /* 一张都画不出来时：能退回类别饼图就退回，否则直接说明撑不起来 */
+  if (!charts.length) {
+    const catCol = p.find(c => c.type === "文本" && c.uniq > 1 && c.uniq <= 20);
+    const canPie = catCol && (!want || want === "pie");
+
+    if (canPie) {
+      const cnt = new Map();
+      ds.rows.forEach(r => {
+        const v = isMissing(r[catCol.index]) ? "(空)" : String(r[catCol.index]);
+        cnt.set(v, (cnt.get(v) || 0) + 1);
+      });
+      const items = [...cnt.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 8);
+      return {
+        title: "类别构成",
+        html: "<p>这张表没有可用的数值列，改按 <b>" + esc(catCol.name) + "</b> 的条数看构成，取前 8 类。</p>",
+        charts: [{ type: "pie", title: catCol.name + " 构成（条数）", items }],
+        note: "有数值列的话，饼图会按数值求和，而不只是数条数。",
+        code: "print(df['" + catCol.name + "'].value_counts().head(8))"
+      };
+    }
+
+    if (want) {
+      return {
+        title: "这张表画不出你要的图",
+        html: "<p>「" + ({ pie: "饼图", line: "折线图", scatter: "散点图", bar: "柱状图" }[want]) +
+          "」需要的数据类型这张表里没有：</p>" +
+          "<p>饼图要一列类别 + 一列数值；折线要一列日期 + 一列数值；散点要两列数值。<b>" + esc(ds.name) + "</b> 缺其中一样。</p>",
+        note: "换「订单明细_脏」（有日期、金额、城市）或「销售流水_异常」试试。"
+      };
+    }
+
+    return { title: "画图", html: "<p>这张表里既没有能画的数值列，也没有合适的类别列。</p>" };
+  }
+
+  const names = charts.map(c => c.type === "pie" ? "饼图" : c.type === "line" ? "折线图" : c.type === "scatter" ? "散点图" : "直方图");
+
+  const kpis = [];
+  if (numCols.length) {
+    const main = numCols.find(c => /金额|销售额|流水/.test(c.name)) || numCols[0];
+    kpis.push({ label: "主指标", value: main.name });
+    kpis.push({ label: "最大值", value: fmt(Math.max(...main.nums)), tone: "warn" });
+  }
+  kpis.push({ label: "出图数", value: String(charts.length), tone: "acc" });
+  kpis.push({ label: "图型", value: names.join(" + ") });
+
+  return {
+    title: "自动选图",
+    kpis: kpis,
+    html: "<p>没有固定套用柱状图，而是先看字段类型再决定画什么：</p>" +
+      "<p>· 有<b>日期列</b> → 折线看时间趋势（按月汇总）<br>" +
+      "· 有<b>类别列</b> → 饼图看构成占比（前 6 类，其余归「其他」）<br>" +
+      "· 有<b>数值列</b> → 直方图看分布形状<br>" +
+      "· 有<b>两列数值</b> → 散点看两者关系</p>" +
+      "<p>这张表能同时支撑 " + charts.length + " 张（" + names.join("、") + "），就一起画出来对照着看。</p>",
+    charts: charts,
+    note: "也可以直接点名：「画个饼图」「看趋势」「画散点」，我就只出那一张。",
+    code: "# 折线：按时间重采样\ndf.groupby(pd.Grouper(key='下单日期', freq='ME'))['金额'].sum().plot()\n\n" +
+      "# 饼图：占比\ndf.groupby('城市')['金额'].sum().plot.pie(autopct='%.1f%%')\n\n" +
+      "# 散点：两个连续变量\nplt.scatter(df['单价'], df['金额'], alpha=.5)"
+  };
+}
+
+/* 9.9 相关性 */
+function hCorr(ds) {
+  const p = profile(ds).filter(c => c.type === "数值" && c.nums.length > 3);
+  if (p.length < 2) {
+    return { title: "相关性分析", html: "<p>数值列少于 2 列，算不了相关系数。</p>" };
+  }
+
+  /* 对齐成等长的数值向量（缺失的位置跳过） */
+  const matrix = [];
+  const header = ["字段"].concat(p.map(c => c.name));
+  p.forEach(a => {
+    const row = [a.name];
+    p.forEach(b => {
+      let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+      for (let i = 0; i < ds.rows.length; i++) {
+        const va = toNum(ds.rows[i][a.index]);
+        const vb = toNum(ds.rows[i][b.index]);
+        if (!Number.isFinite(va) || !Number.isFinite(vb)) continue;
+        n++; sa += va; sb += vb; saa += va * va; sbb += vb * vb; sab += va * vb;
+      }
+      let r = NaN;
+      if (n > 2) {
+        const cov = sab / n - (sa / n) * (sb / n);
+        const sda = Math.sqrt(saa / n - (sa / n) ** 2);
+        const sdb = Math.sqrt(sbb / n - (sb / n) ** 2);
+        r = (sda && sdb) ? cov / (sda * sdb) : NaN;
+      }
+      row.push(Number.isFinite(r) ? r.toFixed(3) : "-");
+      n = 0;
+    });
+    matrix.push(row);
+  });
+
+  /* 找最强的一对（排除自相关） */
+  let best = null;
+  for (let i = 0; i < p.length; i++) {
+    for (let j = i + 1; j < p.length; j++) {
+      const r = parseFloat(matrix[i][j + 1]);
+      if (!Number.isFinite(r)) continue;
+      if (!best || Math.abs(r) > Math.abs(best.r)) best = { a: p[i].name, b: p[j].name, r };
+    }
+  }
+
+  return {
+    title: "相关性分析",
+    kpis: [
+      { label: "数值列", value: String(p.length) },
+      { label: "最强相关", value: best ? best.a + " ↔ " + best.b : "-" },
+      { label: "r 值", value: best ? best.r.toFixed(3) : "-", tone: best && Math.abs(best.r) > 0.7 ? "warn" : "acc" },
+      { label: "样本行", value: fmt(ds.rows.length) }
+    ],
+    html: (best ? "<p><b>" + esc(best.a) + "</b> 与 <b>" + esc(best.b) + "</b> 的皮尔逊相关系数最高，r = " + best.r.toFixed(3) +
+      "，属于" + (Math.abs(best.r) > 0.7 ? "<span class='hl'>强相关</span>" : Math.abs(best.r) > 0.4 ? "中等相关" : "弱相关") + "。" : "") +
+      "<p>相关系数只看线性关系，取值范围 −1~1，正负表示方向。相关不等于因果——两个都随时间增长的变量自然强相关，但它们之间没有因果关系。</p>",
+    table: { columns: header, rows: matrix, limit: 10 },
+    code: "# 只对数值列算相关\nprint(df.corr(numeric_only=True).round(3))\n\n" +
+      "# 挑出和目标变量最相关的几个\ncorr = df.corr(numeric_only=True)['金额'].sort_values(ascending=False)\n" +
+      "print(corr.head())"
+  };
+}
+
+/* 9.10 预览 */
+function hPreview(ds) {
+  return {
+    title: "数据预览",
+    html: "<p>前 10 行原始数据，未做任何处理。灰斜体的是缺失值，右对齐的是能转成数字的列。</p>",
+    table: { columns: ds.columns, rows: ds.rows, limit: 10 },
+    code: "print(df.head(10))\nprint(df.sample(5))   # 随机抽 5 行，比 head 更容易看到问题"
+  };
+}
+
+/* 9.11 一键清洗 */
+function hClean(ds) {
+  const steps = [];
+  const n0 = ds.rows.length;
+
+  /* 第一步：伪缺失统一 */
+  let converted = 0;
+  const stage1 = ds.rows.map(r => r.map(v => {
+    if (!isMissing(v) && /^(n\/a|null|无|未知|-)$/i.test(String(v).trim())) converted++;
+    return isMissing(v) ? "" : v;
+  }));
+  steps.push(["统一伪缺失", converted + " 个 'N/A'/'null'/'无' 转成空值", n0]);
+
+  /* 第二步：数值化（去 ￥ 和逗号） */
+  let numericFixed = 0;
+  const numericCols = profile(ds).filter(c => c.type === "数值").map(c => c.index);
+  const stage2 = stage1.map(r => r.map((v, i) => {
+    if (!numericCols.includes(i) || isMissing(v)) return v;
+    const cleaned = String(v).replace(/[￥¥$,\s]/g, "").replace(/元|块/g, "");
+    if (cleaned !== String(v).trim()) numericFixed++;
+    return cleaned;
+  }));
+  steps.push(["金额去符号", numericFixed + " 个单元格去掉 ￥ 和千分位逗号", n0]);
+
+  /* 第三步：去重 */
+  const seen = new Set();
+  const stage3 = [];
+  stage2.forEach(r => {
+    const key = r.join("\u0001");
+    if (!seen.has(key)) { seen.add(key); stage3.push(r); }
+  });
+  steps.push(["删除重复行", (n0 - stage3.length) + " 行完全重复被删除", stage3.length]);
+
+  /* 第四步：异常检测（只标记，不删） */
+  let outlierCells = 0;
+  const p = profile({ columns: ds.columns, rows: stage3 }).filter(c => c.type === "数值" && c.nums.length > 3);
+  p.forEach(c => {
+    const sorted = c.nums.slice().sort((a, b) => a - b);
+    const q1 = quantile(sorted, 0.25), q3 = quantile(sorted, 0.75), iqr = q3 - q1;
+    const low = q1 - 1.5 * iqr, high = q3 + 1.5 * iqr;
+    stage3.forEach(r => {
+      const v = toNum(r[c.index]);
+      if (Number.isFinite(v) && (v < low || v > high)) outlierCells++;
+    });
+  });
+  steps.push(["标记异常值", outlierCells + " 个单元格超出 IQR 边界（保留，待人工判断）", stage3.length]);
+
+  const rowsOut = steps.map((s, i) => [String(i + 1), s[0], s[1], String(s[2])]);
+
+  return {
+    title: "一键清洗",
+    kpis: [
+      { label: "原始行数", value: fmt(n0) },
+      { label: "清洗后", value: fmt(stage3.length), tone: "acc" },
+      { label: "删除行数", value: fmt(n0 - stage3.length), tone: "warn" },
+      { label: "待判断异常", value: fmt(outlierCells) }
+    ],
+    html: "<p>按四步走，每一步都留痕：<b>统一伪缺失 → 数值化 → 去重 → 标记异常</b>。" +
+      "顺序不能乱——先数值化才能正确算异常，先去重才能避免同一行被数两次。</p>" +
+      "<p>异常值只标记不删除，因为「看起来离谱」和「确实是错的」是两件事。</p>",
+    table: { columns: ["步骤", "做了什么", "影响", "行数"], rows: rowsOut, limit: 10 },
+    note: "清洗完可以点「导出数据」把它存成 CSV，后面的分析都基于这份干净数据。",
+    code: "df = pd.read_csv('" + ds.name + "', dtype=str)\n\n" +
+      "df = df.replace(['N/A', 'null', '无', '未知', ''], pd.NA)      # 1 统一伪缺失\n" +
+      "df['金额'] = (df['金额'].str.replace(r'[￥,元]', '', regex=True)\n" +
+      "                        .astype(float))                        # 2 数值化\n" +
+      "df = df.drop_duplicates()                                       # 3 去重\n\n" +
+      "q1, q3 = df['金额'].quantile([0.25, 0.75]); iqr = q3 - q1      # 4 标记异常\n" +
+      "df['金额异常'] = ~df['金额'].between(q1 - 1.5 * iqr, q3 + 1.5 * iqr)"
+  };
+}
+
+/* 9.12 多表对比 / 单表体检 */
+function compareTargets() {
+  const keys = state.selected.length
+    ? state.selected.slice()
+    : (state.current && state.current.key ? [state.current.key] : []);
+  return keys.filter(k => DATASETS[k]).map(k => {
+    const def = DATASETS[k];
+    const ds = getDataset(k);
+    return { key: k, def: def, ds: ds, h: health(ds) };
+  });
+}
+
+function hCompare() {
+  const targets = compareTargets();
+
+  if (!targets.length) {
+    return {
+      title: "还没有可比的数据",
+      html: "<p>先在左侧<b>勾选一份或多份数据集</b>（卡片左上角的小方框），再让我对比。</p>" +
+        "<p>勾两份以上，我会把行数、缺失率、重复行、健康分摆在一起rank，指出哪份最该先洗。</p>",
+      note: "只有一份时也不是没用——那就是一份数据质量体检报告。"
+    };
+  }
+
+  const rows = targets.map(t => [
+    t.def.icon + " " + t.def.name,
+    fmt(t.h.rows) + " × " + t.h.cols,
+    pct(t.h.miss, t.h.cells),
+    fmt(t.h.dup) + " 行",
+    fmt(t.h.bad) + " 行",
+    String(t.h.score),
+    t.def.dirty.slice(0, 2).join("、")
+  ]);
+
+  const sorted = targets.slice().sort((a, b) => a.h.score - b.h.score);
+  const worst = sorted[0];
+  const best = sorted[sorted.length - 1];
+  const avg = Math.round(targets.reduce((s, t) => s + t.h.score, 0) / targets.length);
+  const one = targets.length === 1;
+
+  const charts = [
+    {
+      type: "bar",
+      title: "健康分对比（满分 100，越低越该先洗）",
+      items: targets.map(t => ({ label: t.def.name.replace(/\.(csv|txt)$/, ""), value: t.h.score }))
+    },
+    {
+      type: "bar",
+      title: "缺失率对比（%）",
+      items: targets.map(t => ({ label: t.def.name.replace(/\.(csv|txt)$/, ""), value: Math.round(t.h.missRate * 1000) / 10 }))
+    }
+  ];
+
+  const kpis = one
+    ? [
+        { label: "健康分", value: String(worst.h.score), tone: "acc" },
+        { label: "缺失单元格", value: fmt(worst.h.miss), tone: "warn" },
+        { label: "重复行", value: fmt(worst.h.dup) },
+        { label: "极端行", value: fmt(worst.h.bad) }
+      ]
+    : [
+        { label: "对比份数", value: String(targets.length), tone: "acc" },
+        { label: "平均健康分", value: String(avg) },
+        { label: "最脏", value: worst.def.name.replace(/\.(csv|txt)$/, ""), tone: "warn" },
+        { label: "最干净", value: best.def.name.replace(/\.(csv|txt)$/, "") }
+      ];
+
+  /* 这几份表能不能直接拼成一份，看列名是否完全一致 */
+  const baseCols = targets[0].ds.columns;
+  const sameShape = targets.every(t =>
+    t.ds.columns.length === baseCols.length && t.ds.columns.every((c, i) => c === baseCols[i])
+  );
+
+  return {
+    title: one ? "数据质量体检" : "多表质量对比",
+    kpis: kpis,
+    html: "<p>评分看四件事：<b>缺失</b>（空单元格）、<b>重复</b>（完全重复行）、<b>极端值</b>（超 3 倍 IQR 的行）、" +
+      "<b>格式不统一</b>（数值里混着 ￥ / 元 / 万 / k / % ）。</p>" +
+      "<p>重复扣得最重——它会让后面每一个统计量都算两遍，比缺失更隐蔽。</p>" +
+      (one
+        ? "<p><b>" + esc(worst.def.name) + "</b> 的健康分是 " + worst.h.score + " 分，" +
+          "缺失 " + pct(worst.h.miss, worst.h.cells) + "、重复 " + worst.h.dup + " 行。</p>"
+        : "<p><b>" + esc(worst.def.name) + "</b> 最该先洗（" + worst.h.score + " 分），" +
+          "<b>" + esc(best.def.name) + "</b> 最干净（" + best.h.score + " 分），相差 " + (best.h.score - worst.h.score) + " 分。</p>" +
+          (sameShape
+            ? "<p>这几份表<b>列名完全一致</b>，可以直接说「合并勾选的表」，我把它们按行拼成一份再统一清洗。</p>"
+            : "<p>这几份表<b>列名不一样</b>，只能比质量、不能硬拼——硬拼会出现「这张表的金额跑进那张表的单价列」这种错位。</p>")),
+    table: { columns: ["数据集", "行 × 列", "缺失率", "重复行", "极端行", "健康分", "主要脏点"], rows, limit: 12 },
+    charts: charts,
+    note: "健康分只是个排序工具，不是说 70 分的数据不能用——先看你的分析对缺失和重复敏不敏感。",
+    code: "# 一次给多份表做体检\ndef audit(name, df):\n" +
+      "    cells = df.shape[0] * df.shape[1]\n" +
+      "    miss = df.isna().sum().sum() / cells\n" +
+      "    dup = df.duplicated().mean()\n" +
+      "    return {'file': name, '缺失率': round(miss, 3), '重复率': round(dup, 3),\n" +
+      "            '健康分': round(100 - miss * 130 - dup * 260)}\n\n" +
+      "pd.DataFrame([audit(n, pd.read_csv(n)) for n in files])"
+  };
+}
+
+/* 9.13 合并勾选的表 */
+function hMerge() {
+  const keys = state.selected.slice();
+
+  if (keys.length < 2) {
+    return {
+      title: "合并至少需要两份表",
+      html: "<p>现在勾了 <b>" + keys.length + "</b> 份。在左侧点卡片左上角的小方框，勾两份以上再让我合并。</p>" +
+        "<p>合并只对<b>结构相同</b>的表有意义，比如同一天两个门店的流水、上下两个月的订单。列名不一样的话，硬拼会把数据错位。</p>",
+      note: "想先看它们结构差多少，说「对比这几份数据」。"
+    };
+  }
+
+  const sets = keys.map(k => ({ def: DATASETS[k], ds: getDataset(k) }));
+  const baseCols = sets[0].ds.columns;
+  const sameShape = sets.every(s =>
+    s.ds.columns.length === baseCols.length && s.ds.columns.every((c, i) => c === baseCols[i])
+  );
+
+  /* 结构不一致：列出列差异，告诉用户差在哪 */
+  if (!sameShape) {
+    const allCols = [];
+    sets.forEach(s => s.ds.columns.forEach(c => { if (!allCols.includes(c)) allCols.push(c); }));
+    const rows = allCols.slice(0, 14).map(c => {
+      const line = [c];
+      sets.forEach(s => line.push(s.ds.columns.includes(c) ? "有" : "✗"));
+      return line;
+    });
+
+    return {
+      title: "这几份表结构不一样，不能直接合并",
+      kpis: [
+        { label: "勾选份数", value: String(sets.length), tone: "acc" },
+        { label: "列名总数", value: String(allCols.length) },
+        { label: "可合并", value: "否", tone: "warn" }
+      ],
+      html: "<p>直接按行往下堆，会出现「这张表的金额跑进那张表的单价列」这种错位，后面怎么算都是错的。</p>" +
+        "<p>两条路：① 只保留都有的列再合并（下面标「有」的交集）；② 干脆只做质量对比，别合并。</p>",
+      table: { columns: ["列名"].concat(sets.map(s => s.def.name.replace(/\.(csv|txt)$/, ""))), rows, limit: 14 },
+      note: "如果只是想把两边的记录放一起看，用 pd.concat(..., join='outer') 也可以，但空出来的列会是 NaN。"
+    };
+  }
+
+  /* 结构一致：真正合并 */
+  const allRows = [];
+  sets.forEach(s => s.ds.rows.forEach(r => allRows.push(r.slice())));
+
+  const merged = {
+    key: "merged",
+    columns: baseCols.slice(),
+    rows: allRows,
+    name: "合并_" + sets.length + "份.csv",
+    kind: "table",
+    textCol: sets[0].ds.textCol,
+    icon: "🧩"
+  };
+
+  state.current = merged;
+  currentName.textContent = "🧩 " + merged.name;
+  currentMeta.textContent = merged.columns.length + " 列 × " + merged.rows.length + " 行 · 合并自 " + sets.length + " 份表";
+
+  const h = health(merged);
+
+  return {
+    title: "合并完成",
+    kpis: [
+      { label: "来源份数", value: String(sets.length) },
+      { label: "合并后行数", value: fmt(merged.rows.length), tone: "acc" },
+      { label: "列数", value: String(merged.columns.length) },
+      { label: "健康分", value: String(h.score) }
+    ],
+    html: "<p>按行纵向拼接（相当于 pandas 的 <code>pd.concat</code>），列名一致，没有错位。</p>" +
+      "<p>现在这份合并表已经载入，接下来的概览、去重、画图都基于它。" +
+      (h.dup ? "合并后出现 <b>" + h.dup + " 行完全重复</b>——正常，说明几份表本来就有交叉记录，接着说「去重」就能清掉。" : "") + "</p>",
+    table: {
+      columns: merged.columns,
+      rows: merged.rows,
+      limit: 8
+    },
+    charts: [{
+      type: "bar",
+      title: "各来源行数",
+      items: sets.map(s => ({ label: s.def.name.replace(/\.(csv|txt)$/, ""), value: s.ds.rows.length }))
+    }],
+    note: "合并只是把行堆起来，不会自动去重，也不会帮你对字段做统一——那是清洗该干的事。",
+    code: "frames = [pd.read_csv(f, dtype=str) for f in files]\n" +
+      "df = pd.concat(frames, ignore_index=True)   # 纵向拼接，列名必须一致\n" +
+      "print(df.shape, df.duplicated().sum())      # 拼完先看重复"
+  };
+}
+
+/* 9.14 我是谁 */
+function hWho() {
+  return {
+    title: "我是数据分析智能体",
+    html: "<p>一个跑在浏览器里的<b>数据分析小助手</b>，专门为这门课的作业做的。你把数据给我，用大白话提要求，我负责统计、清洗、分词、看情感、画图。</p>" +
+      "<p>原理不复杂：先把你这句话跟一组<b>同义词表</b>比对，判断你想做哪件事；再用对应的算法处理数据；最后把结论、表格、图表和对应的 pandas 代码一起给你看。</p>" +
+      "<p>所有计算都在你的浏览器本地完成，<b>数据不上传任何服务器</b>，断网也能用。</p>",
+    kpis: [
+      { label: "能力", value: String(INTENTS.length - 4) + " 项", tone: "acc" },
+      { label: "内置数据集", value: String(Object.keys(DATASETS).length) },
+      { label: "情感素材", value: String(Object.keys(SENTI_CORPUS).length) + " 份" },
+      { label: "运行方式", value: "纯前端" }
+    ],
+    note: "想知道我具体能干什么，直接问「你能干什么」。"
+  };
+}
+
+function hGreet() {
+  return {
+    title: "你好",
+    html: "<p>在的。左边挑个数据集载入，或者把要分析的文本粘到右边「情感分析」框里，然后直接用大白话跟我说要做什么。</p>",
+    note: "不确定怎么开口的话，问一句「你能干什么」就行。"
+  };
+}
+
+function hThanks() {
+  return {
+    title: "不客气",
+    html: "<p>还有想看的就继续说，比如「再画个饼图看看城市占比」，我会接着当前这份数据往下做。</p>"
+  };
+}
+
+/* 9.13 帮助 */
+function hHelp() {
+  const rows = INTENTS.filter(i => ["who", "help", "greet", "thanks"].indexOf(i.id) < 0).map(i => {
+    const words = [];
+    i.groups.forEach(g => g.words.slice(0, 3).forEach(w => words.push(w)));
+    return [i.name, words.slice(0, 5).join("、"), i.hint];
+  });
+  return {
+    title: "我能做什么",
+    html: "<p>直接用大白话说就行。我不是按字面死抠关键词，而是把一组<b>同义词</b>放在一起比对——「去重」「删掉重复的」「重复数据清掉」在我这里是一件事。</p>" +
+      "<p>一句话里如果包含两件事（比如「先清洗再统计词频」），我会按顺序把两件都做。</p>",
+    table: { columns: ["能力", "触发说法（部分）", "输出"], rows, limit: 20 },
+    note: "情感分析还有独立的输入框，在右侧「情感分析」页签里，可以单独分析任意一段话。"
+  };
+}
+
+/* 文本列太短时的统一提示：不做无意义的词频/情感 */
+function shortTextHint(ds, tc, avgLen, what) {
+  return {
+    title: "这一列文本太短，做" + what + "意义不大",
+    html: "<p><b>" + esc(tc.name) + "</b> 列平均只有 " + avgLen.toFixed(1) + " 个字，" +
+      "里面基本都是「急件」「需发票」这类固定短语——分词分不出东西，情感分也全是中性。</p>" +
+      "<p>要做" + what + "，请切到左侧的 <b>产品评价_200条</b>（真实评价文本）或 <b>新闻稿_纯文本</b>（长文章）；" +
+      "也可以切到右侧「情感分析」页签，直接把想分析的文本粘进输入框。</p>",
+    kpis: [
+      { label: "当前列", value: tc.name },
+      { label: "平均字数", value: avgLen.toFixed(1), tone: "warn" },
+      { label: "建议阈值", value: "≥ 10 字" }
+    ],
+    note: "判断一列能不能做文本分析，先看平均长度和取值重复度：长度太短或全部重复的列，分出来也没信息。"
+  };
+}
+
+/* 没有文本列时的统一提示 */
+function noTextColumn(ds) {
+  return {
+    title: "这个数据集没有合适的文本列",
+    html: "<p><b>" + esc(ds.name) + "</b> 里没有适合做文本分析的列。请切到「产品评价」或「新闻稿」再问一次。</p>" +
+      "<p>如果只是想把一段话拿来分析，不必换数据集：切到右侧 <b>「情感分析」</b> 页签，粘进输入框就行。</p>",
+    note: "文本分析需要一列较长的中文内容，比如评价、评论、正文。"
+  };
+}
+
+/* ============================================================
+   10. 路由：意图 → 处理函数
+   ============================================================ */
+function answer(ds, intent, rawText) {
+  switch (intent.id) {
+    case "who": return hWho();
+    case "greet": return hGreet();
+    case "thanks": return hThanks();
+    case "help": return hHelp();
+    case "overview": return hOverview(ds);
+    case "textstat": return hTextStat(ds);
+    case "dedup": return hDedup(ds);
+    case "missing": return hMissing(ds);
+    case "outlier": return hOutlier(ds);
+    case "wordfreq": return hWordFreq(ds);
+    case "sentiment": return hSentiment(ds);
+    case "chart": return hChart(ds, rawText);
+    case "corr": return hCorr(ds);
+    case "preview": return hPreview(ds);
+    case "clean": return hClean(ds);
+    case "compare": return hCompare();
+    case "merge": return hMerge();
+    case "export": return null; /* 特殊：触发下载 */
+    default: return hHelp();
+  }
+}
+
+/* ============================================================
+   11. 对话与 UI 交互
+   ============================================================ */
+const chatEl = document.getElementById("chat");
+const inputEl = document.getElementById("input");
+const sendBtn = document.getElementById("sendBtn");
+const chipsEl = document.getElementById("chips");
+const previewBody = document.getElementById("previewBody");
+const importBtn = document.getElementById("importBtn");
+const currentName = document.getElementById("currentName");
+const currentMeta = document.getElementById("currentMeta");
+
+function pushUser(text) {
+  const div = document.createElement("div");
+  div.className = "msg user";
+  div.innerHTML = "<div class='bubble'>" + esc(text) + "</div>";
+  chatEl.appendChild(div);
+  scrollBottom();
+}
+
+function pushBot(html) {
+  const div = document.createElement("div");
+  div.className = "msg bot";
+  div.innerHTML = "<div class='avatar'>🤖</div><div class='bubble'>" + html + "</div>";
+  chatEl.appendChild(div);
+  scrollBottom();
+}
+
+function scrollBottom() {
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+/* 快捷指令 */
+const QUICK = [
+  "你是谁",
+  "你能干什么",
+  "数据概览",
+  "对比这几份数据",
+  "合并勾选的表",
+  "把重复的数据去掉",
+  "看看缺失值",
+  "找出异常值",
+  "画个饼图看占比",
+  "看看趋势变化",
+  "画张散点图",
+  "统计高频词",
+  "分析情感倾向",
+  "看相关性",
+  "一键清洗",
+  "导出 CSV"
+];
+function renderChips() {
+  chipsEl.innerHTML = "";
+  QUICK.forEach(q => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = q;
+    b.onclick = () => { inputEl.value = q; handleSend(); };
+    chipsEl.appendChild(b);
+  });
+}
+
+/* 生成并下载 CSV */
+function exportCsv() {
+  if (!state.current) return;
+  const ds = state.current;
+  const lines = [ds.columns.join(",")];
+  ds.rows.forEach(r => {
+    lines.push(r.map(v => {
+      const s = String(v === null || v === undefined ? "" : v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join(","));
+  });
+  const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = ds.name.replace(/\.(csv|txt)$/i, "") + "_导出.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* 主入口：处理一次发送 */
+const CHAT_INTENTS = ["who", "help", "greet", "thanks"];
+
+function handleSend() {
+  const text = inputEl.value.trim();
+  if (!text) return;
+
+  pushUser(text);
+  inputEl.value = "";
+  inputEl.style.height = "auto";
+
+  const rec = recognize(text);
+
+  /* 匹配不上：给建议，不瞎猜 */
+  if (!rec) {
+    pushBot(renderAnswer({
+      title: "没听懂这句话要做什么",
+      html: "<p>我按同义词表来判断你想做哪件事，这句话里没碰上任何一组。</p>" +
+        "<p>换个说法试试：<b>这表有多少行</b>、<b>把重复的数据清掉</b>、<b>哪里有空值</b>、<b>有没有离谱的数</b>、" +
+        "<b>统计高频词</b>、<b>画个饼图看占比</b>、<b>看金额的趋势</b>、<b>帮我清洗一下</b>。</p>",
+      note: "问一句「你能干什么」，我会把全部能力和对应说法列出来。"
+    }));
+    return;
+  }
+
+  /* 闲聊（我是谁 / 能干什么 / 你好 / 谢谢）不需要数据 */
+  if (CHAT_INTENTS.indexOf(rec.intent.id) >= 0) {
+    const res = answer(null, rec.intent) || hHelp();
+    res.intent = { name: rec.intent.name, score: rec.score, hits: rec.hits };
+    pushBot(renderAnswer(res));
+    return;
+  }
+
+  /* 对比 / 合并靠的是左侧勾选，不一定需要先载入数据 */
+  const MULTI_INTENTS = ["compare", "merge"];
+
+  if (!state.current && MULTI_INTENTS.indexOf(rec.intent.id) < 0) {
+    pushBot(renderAnswer({
+      title: "还没有载入数据",
+      html: "<p>点一下左侧的数据集就直接载入，再点一次旁边的小方框取消勾选就卸掉；也可以上传自己的 CSV。</p>" +
+        "<p>也可以先把要分析的文本粘到右侧「情感分析」框里，那边不依赖数据集。</p>"
+    }));
+    return;
+  }
+
+  /* 组装任务：主意图 + 条件允许时的第二意图 */
+  const jobs = rec.second && CHAT_INTENTS.indexOf(rec.second.intent.id) < 0
+    ? [rec.intent, rec.second.intent]
+    : [rec.intent];
+
+  /* 导出有副作用，先做掉 */
+  if (jobs.some(j => j.id === "export")) {
+    exportCsv();
+    pushBot(renderAnswer({
+      title: "已导出 CSV",
+      intent: { name: "导出数据", score: rec.score, hits: rec.hits },
+      html: "<p>当前数据集 <b>" + esc(state.current.name) + "</b> 已按 UTF-8 with BOM 导出，Excel 双击打开中文不会乱码。</p>"
+    }));
+  }
+
+  const realJobs = jobs.filter(j => j.id !== "export");
+
+  realJobs.forEach((job, idx) => {
+    const result = answer(state.current, job, text);
+    if (!result) return;
+
+    const info = idx === 0 ? rec : rec.second;
+    result.intent = { name: job.name, score: info ? info.score : 0, hits: info ? info.hits : [] };
+
+    if (realJobs.length > 1) {
+      result.title = result.title + "（第 " + (idx + 1) + " 步 / 共 " + realJobs.length + " 步）";
+    }
+
+    /* 第二意图没被采纳时，提一句它也可能是想做的 */
+    if (idx === 0 && !rec.second && rec.all && rec.all[1] && rec.all[1].score >= rec.score * 0.5) {
+      result.note = (result.note ? result.note + " " : "") +
+        "另外这句话里也带着「" + rec.all[1].intent.name + "」的意思，想一起做就把两件事说得更明确些。";
+    }
+
+    pushBot(renderAnswer(result));
+  });
+}
+
+/* ============================================================
+   12. 数据集列表与预览
+   ============================================================ */
+function renderDatasetList() {
+  const list = document.getElementById("datasetList");
+  list.innerHTML = "";
+  Object.values(DATASETS).forEach(dsDef => {
+    const buff = getDataset(dsDef.key);
+    const hp = health(buff);
+    const lvl = hp.score >= 75 ? "good" : hp.score >= 50 ? "mid" : "bad";
+    const picked = state.selected.indexOf(dsDef.key) >= 0;
+
+    const card = document.createElement("div");
+    card.className = "ds-card" + (state.previewing === dsDef.key ? " active" : "") + (picked ? " picked" : "");
+    card.innerHTML =
+      "<label class='ds-check' title='勾上就载入，取消勾选即卸载'><input type='checkbox' data-key='" + dsDef.key + "'" + (picked ? " checked" : "") + "></label>" +
+      "<div class='ds-name'><span class='ico'>" + dsDef.icon + "</span>" + esc(dsDef.name) + "</div>" +
+      "<div class='ds-meta'><span>" + buff.columns.length + " 列 × " + buff.rows.length + " 行</span>" +
+        "<span class='health " + lvl + "' title='健康分：缺失和重复扣分'>" + hp.score + "</span></div>" +
+      "<div class='ds-tags'>" + dsDef.dirty.slice(0, 3).map(d => "<span class='tag'>" + esc(d) + "</span>").join("") + "</div>";
+
+    card.onclick = (e) => {
+      /* 勾选框自己处理选中 / 卸载 */
+      if (e.target.closest(".ds-check")) return;
+
+      state.previewing = dsDef.key;
+      if (state.selected.indexOf(dsDef.key) < 0) {
+        if (state.selected.length >= 6) toastTip("最多同时勾 6 份，先取消一份再选");
+        else state.selected.push(dsDef.key);
+      }
+      renderDatasetList();
+      renderPreview(dsDef.key);
+      /* 点一下就直接载入，不用再点「载入」 */
+      loadDataset(dsDef.key, "pick");
+      /* 窄屏自动打开预览抽屉 */
+      if (window.innerWidth <= 1080) document.getElementById("previewPanel").classList.add("open");
+    };
+
+    card.querySelector("input[type=checkbox]").addEventListener("change", (e) => {
+      toggleSelect(dsDef.key, e.target.checked);
+    });
+
+    list.appendChild(card);
+  });
+  renderMultiBar();
+}
+
+/* 多选状态与工具条：勾上就载入，取消勾选就卸载 */
+function toggleSelect(key, on) {
+  const i = state.selected.indexOf(key);
+
+  if (on && i < 0) {
+    if (state.selected.length >= 6) {
+      toastTip("最多同时勾 6 份，先取消一份再选");
+      renderDatasetList();
+      return;
+    }
+    state.selected.push(key);
+    if (!state.current || state.current.key !== key) loadDataset(key, "pick");
+  }
+
+  if (!on && i >= 0) {
+    state.selected.splice(i, 1);
+    /* 取消的正是当前这份：卸掉，还有别的勾选就自动接上最后一份 */
+    if (state.current && state.current.key === key) {
+      if (state.selected.length) loadDataset(state.selected[state.selected.length - 1], "pick");
+      else unloadDataset();
+    }
+  }
+
+  renderDatasetList();
+  syncPvPick();
+}
+
+/* 只同步抽屉里那个勾选条（不重建整个抽屉，避免滚动位置跳动） */
+function syncPvPick() {
+  const cnt = document.querySelector(".pv-pick-count");
+  if (cnt) cnt.textContent = "已选 " + state.selected.length + " 份";
+  const box = document.getElementById("pvPick");
+  if (box) box.checked = !!state.previewing && state.selected.indexOf(state.previewing) >= 0;
+}
+
+function renderMultiBar() {
+  const bar = document.getElementById("multiBar");
+  if (!bar) return;
+  const n = state.selected.length;
+  bar.hidden = n === 0;
+  document.getElementById("multiCount").textContent = String(n);
+  document.getElementById("multiCompare").textContent = n >= 2 ? "质量对比" : "体检";
+  document.getElementById("multiMerge").classList.toggle("on", n >= 2);
+}
+
+/* 轻提示：借用对话区顶部，不打断操作 */
+function toastTip(msg) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => { el.style.opacity = "0"; }, 1600);
+  setTimeout(() => { el.remove(); }, 2100);
+}
+
+/* 数据集带缓存，避免每次点都重新生成 */
+const _cache = {};
+function getDataset(key) {
+  if (!_cache[key]) {
+    const def = DATASETS[key];
+    const built = def.build();
+    _cache[key] = { key: key, columns: built.columns, rows: built.rows, name: def.name, textCol: def.textCol, kind: def.kind, icon: def.icon };
+  }
+  return _cache[key];
+}
+
+/* 情感素材库同样缓存，键与数据集互不冲突 */
+function getCorpus(key) {
+  if (!_cache[key]) {
+    const def = SENTI_CORPUS[key];
+    const built = def.build();
+    _cache[key] = {
+      columns: built.columns,
+      rows: built.rows,
+      name: def.name,
+      icon: def.icon,
+      kind: "text",
+      textCol: built.columns[0]
+    };
+  }
+  return _cache[key];
+}
+
+function renderPreview(key) {
+  const def = DATASETS[key];
+  const ds = getDataset(key);
+
+  /* 点卡片就已经载入，这里只反映状态 */
+  const isCurrent = !!(state.current && state.current.key === key);
+  importBtn.textContent = isCurrent ? "已载入" : "载入";
+  importBtn.disabled = isCurrent;
+
+  let h = "";
+  h += "<div class='pv-file'><div class='pv-file-name'>" + def.icon + " " + esc(def.name) + "</div>" +
+    "<div class='pv-file-meta'>" + ds.columns.length + " 列 × " + ds.rows.length + " 行 · " +
+    (def.kind === "text" ? "纯文本" : "表格") + "</div></div>";
+
+  /* 窄屏（侧栏被折叠）时，抽屉顶部提供数据集切换 */
+  h += "<div class='pv-dataset-nav'>";
+  Object.values(DATASETS).forEach(d => {
+    h += "<button class='pv-nav-chip" + (d.key === key ? " on" : "") + "' data-key='" + d.key + "'>" +
+      d.icon + " " + esc(d.name) + "</button>";
+  });
+  h += "<button class='pv-nav-chip' data-upload='1'>＋ 上传 CSV</button>";
+  h += "</div>";
+
+  /* 勾选这份参与对比 / 合并（窄屏没有侧栏，这里是唯一入口） */
+  h += "<label class='pv-pick'><input type='checkbox' id='pvPick'" + (state.selected.indexOf(key) >= 0 ? " checked" : "") + ">" +
+    "<span>勾上就载入这份，取消勾选即卸载</span>" +
+    "<span class='pv-pick-count'>已选 " + state.selected.length + " 份</span></label>";
+
+  h += "<div class='pv-section-title'>说明</div>";
+  h += "<div class='pv-desc'>" + esc(def.desc) + "</div>";
+
+  h += "<div class='pv-section-title'>已埋的脏点</div>";
+  h += "<div class='pv-fields'>" + def.dirty.map(d => "<span class='pv-field'>" + esc(d) + "</span>").join("") + "</div>";
+
+  h += "<div class='pv-section-title'>字段</div>";
+  h += "<div class='pv-fields'>" + ds.columns.map(c => "<span class='pv-field'>" + esc(c) + "</span>").join("") + "</div>";
+
+  h += "<div class='pv-section-title'>数据预览（前 8 行）</div>";
+  h += renderTable(ds.columns, ds.rows, { limit: 8 });
+
+  previewBody.innerHTML = h;
+}
+
+/* 载入数据集：mode 为空时推一条完整说明，传 "pick" 时只弹轻提示（点卡片/勾选就载入） */
+function loadDataset(key, mode) {
+  const def = DATASETS[key];
+  state.current = getDataset(key);
+  currentName.textContent = def.icon + " " + def.name;
+  currentMeta.textContent = state.current.columns.length + " 列 × " + state.current.rows.length + " 行 · 已就绪，可以开始提问";
+
+  importBtn.textContent = "已载入";
+  importBtn.disabled = true;
+
+  if (mode) {
+    toastTip("已载入 " + def.name);
+    return;
+  }
+
+  /* 窄屏下载入后自动收起抽屉，把位置让回对话 */
+  if (window.innerWidth <= 1080) document.getElementById("previewPanel").classList.remove("open");
+
+  const tc = textColumn(state.current);
+  const canText = state.current.kind === "text" || (tc && avgTextLen(state.current, tc) >= 8);
+
+  pushBot(renderAnswer({
+    title: "已载入 " + def.name,
+    html: "<p>" + esc(def.desc) + "</p>" +
+      "<p>可以直接问我：<b>数据概览</b>、<b>把重复的去掉</b>、<b>看看缺失值</b>、<b>找出异常值</b>" +
+      (canText ? "、<b>统计词频</b>、<b>分析情感</b>" : "") + "。</p>",
+    note: "数据在浏览器里生成和处理，不上传任何服务器。"
+  }));
+}
+
+/* 卸载：取消勾选当前这份时清空，回到未载入状态 */
+function unloadDataset() {
+  state.current = null;
+  currentName.textContent = "未载入数据";
+  currentMeta.textContent = "点左侧任意数据集就会立即载入";
+  importBtn.textContent = "载入";
+  importBtn.disabled = false;
+  toastTip("已卸载");
+}
+
+/* 上传本地 CSV */
+document.getElementById("fileInput").addEventListener("change", function (e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function () {
+    const text = String(reader.result).replace(/^\ufeff/, "");
+    const parsed = parseCsv(text);
+    if (!parsed.rows.length) {
+      alert("这个文件没读到数据，确认是 UTF-8 或 GBK 的 CSV。");
+      return;
+    }
+    const key = "__upload__";
+    _cache[key] = {
+      columns: parsed.columns,
+      rows: parsed.rows,
+      name: file.name,
+      textCol: parsed.columns.find(c => /评价|评论|内容|文本|正文|备注|描述/.test(c)) || parsed.columns[parsed.columns.length - 1],
+      kind: "table",
+      icon: "📤"
+    };
+    DATASETS[key] = {
+      key, name: file.name, icon: "📤", kind: "table",
+      textCol: _cache[key].textCol,
+      desc: "你自己上传的文件，共 " + parsed.rows.length + " 行。字段类型在浏览器里自动推断。",
+      dirty: ["用户上传"],
+      build: function () { return { columns: _cache[key].columns, rows: _cache[key].rows }; }
+    };
+    state.previewing = key;
+    renderDatasetList();
+    renderPreview(key);
+    loadDataset(key);
+  };
+  reader.readAsText(file, "UTF-8");
+});
+
+/* 极简 CSV 解析：支持引号包裹和逗号转义 */
+function parseCsv(text) {
+  const rows = [];
+  let cur = [], field = "", inQuote = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuote) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuote = false;
+      } else field += ch;
+    } else {
+      if (ch === '"') inQuote = true;
+      else if (ch === ",") { cur.push(field); field = ""; }
+      else if (ch === "\n") { cur.push(field); rows.push(cur); cur = []; field = ""; }
+      else if (ch === "\r") { /* 忽略 */ }
+      else field += ch;
+    }
+  }
+  if (field || cur.length) { cur.push(field); rows.push(cur); }
+  const clean = rows.filter(r => r.some(c => String(c).trim() !== ""));
+  if (!clean.length) return { columns: [], rows: [] };
+  const columns = clean[0].map((c, i) => String(c).trim() || ("列" + (i + 1)));
+  const body = clean.slice(1).map(r => {
+    const out = r.slice(0, columns.length);
+    while (out.length < columns.length) out.push("");
+    return out;
+  });
+  return { columns, rows: body };
+}
+
+/* ============================================================
+   12.5 情感分析面板（独立输入框 + 示例一键填入）
+   ============================================================ */
+const SENTI_SAMPLES = [
+  { tag: "正面 · 好评", text: "物流很快，包装完好，东西比我想象的还好，推荐购买" },
+  { tag: "负面 · 差评", text: "用了两天就坏了，联系客服没人理，差评" },
+  { tag: "中性 · 一般", text: "东西一般吧，能用，没什么特别的" },
+  { tag: "难例 · 转折", text: "不算贵，但是真的不好用，退货了" },
+  { tag: "难例 · 双否定", text: "不是不好，是真的很差，别买" },
+  { tag: "难例 · 混合", text: "价格有点贵，但质量确实不错，整体还算满意" },
+  { tag: "正面 · 服务", text: "客服态度很好，问题当天就解决了，点赞" },
+  { tag: "负面 · 质量", text: "包装破损，里面的东西还有异味，不能接受" }
+];
+
+const sentiInput = document.getElementById("sentiInput");
+const sentiBtn = document.getElementById("sentiBtn");
+const sentiSamples = document.getElementById("sentiSamples");
+const sentiCorpus = document.getElementById("sentiCorpus");
+const sentiResult = document.getElementById("sentiResult");
+const sentiPanel = document.getElementById("sentiPanel");
+
+function renderSentiSamples() {
+  sentiSamples.innerHTML = SENTI_SAMPLES.map((s, i) =>
+    "<button class='senti-chip' data-i='" + i + "'><i>" + esc(s.tag) + "</i>" + esc(s.text) + "</button>"
+  ).join("");
+}
+
+/* 素材库：整份文本一键填入 */
+function renderSentiCorpus() {
+  sentiCorpus.innerHTML = Object.keys(SENTI_CORPUS).map(function (k) {
+    const c = SENTI_CORPUS[k];
+    const ds = getCorpus(k);
+    const first = ds && ds.rows.length ? String(ds.rows[0][0]).replace(/\s+/g, " ") : "";
+    return "<div class='corpus-card'>" +
+      "<div class='corpus-head'>" +
+        "<span class='corpus-name'>" + esc(c.icon + " " + c.name) + "</span>" +
+        "<button class='corpus-fill' data-k='" + k + "'>全部填入（" + (ds ? ds.rows.length : 0) + "）</button>" +
+      "</div>" +
+      "<div class='corpus-desc'>" + esc(c.desc) + "</div>" +
+      "<div class='corpus-peek'>" + esc(first) + "</div>" +
+      "</div>";
+  }).join("");
+}
+
+sentiCorpus.addEventListener("click", function (e) {
+  const b = e.target.closest(".corpus-fill");
+  if (!b) return;
+  const ds = getCorpus(b.dataset.k);
+  if (!ds) return;
+  const lines = ds.rows.map(function (r) {
+    return String(r[0]).replace(/\s+/g, " ").trim();
+  }).filter(Boolean);
+  sentiInput.value = lines.join("\n");
+  sentiInput.focus();
+  sentiResult.innerHTML = "<div class='senti-explain' style='margin-top:14px;color:#8fa1bd'>" +
+    "已填入 " + lines.length + " 条，每行一条会分别打分并汇总。点上面「分析这段文本」开始。</div>";
+});
+
+/* 点示例：只填进输入框，不自动分析 */
+sentiSamples.addEventListener("click", function (e) {
+  const b = e.target.closest(".senti-chip");
+  if (!b) return;
+  const s = SENTI_SAMPLES[Number(b.dataset.i)];
+  if (!s) return;
+  sentiInput.value = s.text;
+  sentiInput.focus();
+  sentiResult.innerHTML = "<div class='senti-explain' style='margin-top:14px;color:#8fa1bd'>" +
+    "已填进输入框，点上面「分析这段文本」看结果，也可以改几个字再试。</div>";
+});
+
+/* 执行分析：面板本地显示 + 同时记一条到对话 */
+function runSenti() {
+  const raw = sentiInput.value.trim();
+  if (!raw) {
+    sentiResult.innerHTML = "<div class='senti-explain' style='margin-top:14px;color:#ffb454'>" +
+      "输入框还是空的，先粘一段文本，或点上面任意一条例子。</div>";
+    return;
+  }
+  const res = analyzeSentiText(raw);
+  sentiResult.innerHTML = renderAnswer(res);
+  pushBot(renderAnswer(Object.assign({}, res, { title: res.title + " · 来自情感面板" })));
+}
+
+sentiBtn.onclick = runSenti;
+
+/* 右侧栏页签切换 */
+function switchTab(name) {
+  document.querySelectorAll(".pv-tab").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  previewBody.hidden = name !== "data";
+  sentiPanel.hidden = name !== "senti";
+  importBtn.style.display = name === "data" ? "" : "none";
+}
+document.querySelectorAll(".pv-tab").forEach(b => {
+  b.onclick = function () { switchTab(b.dataset.tab); };
+});
+
+/* 侧栏的情感分析入口 */
+document.getElementById("sentiEntry").onclick = function () {
+  switchTab("senti");
+  if (window.innerWidth <= 1080) document.getElementById("previewPanel").classList.add("open");
+  setTimeout(function () { sentiInput.focus(); }, 60);
+};
+
+/* ============================================================
+   13. 初始化
+   ============================================================ */
+function init() {
+  renderChips();
+  renderDatasetList();
+  renderSentiSamples();
+  renderSentiCorpus();
+  switchTab("data");
+
+  /* 欢迎语 */
+  pushBot(renderAnswer({
+    title: "你好，我是数据分析智能体",
+    html: "<p>左边有 " + Object.keys(DATASETS).length + " 个示例数据集，<b>点一下哪张卡片就直接载入哪份数据</b>，不用再找「载入」按钮；" +
+      "取消那张卡片左上角的勾选，就把它卸载掉。" +
+      "每张卡片右上角有个<b>健康分</b>（满分 100），分越低说明缺得越多、重复越多。</p>" +
+      "<p>卡片左上角的小方框能<b>多选</b>，勾两份以上就能「质量对比」——把行数、缺失率、重复行、健康分排在一起，看谁最该先洗；列名一致的还能「合并」成一份。</p>" +
+      "<p>载入之后直接用大白话提要求，比如：<b>帮我统计这张表有多少行</b>、<b>把重复的数据去掉</b>、" +
+      "<b>画个饼图看城市占比</b>、<b>看看金额随时间的走势</b>、<b>统计评价里的高频词</b>。</p>" +
+      "<p>要给某段话做情感分析，切换到右侧 <b>「情感分析」</b> 页签：粘一段文本，或者点一条例子、整份素材自动填入，再点分析。</p>",
+    note: "所有计算都在你的浏览器里完成，数据不上传。刷新页面数据会重新生成，但每次内容完全一致。"
+  }));
+
+  /* 默认预览订单表 */
+  state.previewing = "orders";
+  renderDatasetList();
+  renderPreview("orders");
+
+  /* 自动载入第一个数据集，并保持“勾着 = 载入中”一致 */
+  state.selected = ["orders"];
+  loadDataset("orders");
+  renderDatasetList();
+}
+
+/* 事件绑定 */
+sendBtn.onclick = handleSend;
+
+/* 多选工具条：对比 / 合并 / 清空都直接走对话框，跟手打一句话一致 */
+document.getElementById("multiCompare").onclick = function () {
+  if (!state.selected.length) return toastTip("先勾选至少一份数据集");
+  inputEl.value = "对比这几份数据的质量";
+  handleSend();
+};
+document.getElementById("multiMerge").onclick = function () {
+  if (state.selected.length < 2) return toastTip("合并至少要勾两份");
+  inputEl.value = "把勾选的这几份合并成一份";
+  handleSend();
+};
+document.getElementById("multiClear").onclick = function () {
+  state.selected = [];
+  renderDatasetList();
+};
+inputEl.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    handleSend();
+  }
+});
+inputEl.addEventListener("input", function () {
+  this.style.height = "auto";
+  this.style.height = Math.min(this.scrollHeight, 120) + "px";
+});
+document.getElementById("clearBtn").onclick = function () {
+  chatEl.innerHTML = "";
+  pushBot(renderAnswer({
+    title: "对话已清空",
+    html: "<p>继续问就行，当前数据集还在。</p>"
+  }));
+};
+importBtn.onclick = function () {
+  if (!state.previewing) return;
+  if (state.selected.indexOf(state.previewing) < 0) state.selected.push(state.previewing);
+  loadDataset(state.previewing, "pick");
+  renderDatasetList();
+  renderPreview(state.previewing);
+};
+document.getElementById("drawerBtn").onclick = function () {
+  document.getElementById("previewPanel").classList.toggle("open");
+};
+
+/* 抽屉里的数据集切换（事件委托，内容会重建） */
+previewBody.addEventListener("click", function (e) {
+  const chip = e.target.closest(".pv-nav-chip");
+  if (!chip) return;
+  if (chip.dataset.upload) { document.getElementById("fileInput").click(); return; }
+  const key = chip.dataset.key;
+  if (!key) return;
+  state.previewing = key;
+  if (state.selected.indexOf(key) < 0) {
+    if (state.selected.length >= 6) toastTip("最多同时勾 6 份，先取消一份再选");
+    else state.selected.push(key);
+  }
+  loadDataset(key, "pick");
+  renderDatasetList();
+  renderPreview(key);
+});
+
+/* 抽屉里的勾选（窄屏没有侧栏时，这里是唯一的多选入口） */
+previewBody.addEventListener("change", function (e) {
+  const box = e.target.closest("#pvPick");
+  if (!box) return;
+  toggleSelect(state.previewing, box.checked);
+  renderPreview(state.previewing);
+});
+
+init();
+</script>
+</body>
+</html>
